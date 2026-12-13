@@ -331,4 +331,11 @@ async def scan(crash: dict, premises: list[dict], limit: int = 8, parallel: int 
             cameras += 1 if ev["camera_visible"] else 0
         yield ev
     await asyncio.gather(*tasks)
-    yield {"type": "done", "cameras": cameras}
+    yield mark_unchecked({"type": "done", "cameras": cameras}, premises, [p["id"] for p in todo])
+
+
+def mark_unchecked(done: dict, premises: list[dict], checked_ids) -> dict:
+    """The done event names every premises the walk never reached (past the time budget),
+    so the map can show it as "not checked" rather than "not checked yet"."""
+    checked = set(checked_ids)
+    return {**done, "unchecked": {p["id"]: {"checked": False} for p in premises if p["id"] not in checked}}

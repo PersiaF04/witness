@@ -100,3 +100,8 @@ class PanosTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_done_marks_premises_past_the_budget_unchecked():
+    done = scan.mark_unchecked({"type": "done", "cameras": 1}, [{"id": "a"}, {"id": "b"}, {"id": "c"}], ["a", "c"])
+    assert done == {"type": "done", "cameras": 1, "unchecked": {"b": {"checked": False}}}

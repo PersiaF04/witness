@@ -105,6 +105,9 @@ async def scan(request: Request):
                     await asyncio.sleep(REPLAY_GAP_S)
                 elif ev.get("type") == "result":
                     await asyncio.sleep(REPLAY_GAP_S / 2)
+                if ev.get("type") == "done":  # recordings made before "unchecked" existed
+                    ev = scanner.mark_unchecked(ev, premises, [e.get("premise_id") for e in cached
+                                                              if e.get("type") == "result"])
                 yield f"data: {json.dumps({**ev, 'replay': True})}\n\n"
             return
         seen: list[dict] = []
