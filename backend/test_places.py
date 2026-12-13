@@ -38,6 +38,42 @@ class PlacesTest(unittest.TestCase):
         self.assertEqual(p["sources"], ["openstreetmap", "nominatim"])
         self.assertTrue(places._complete(p["address"]))
 
+    def test_sample_frontages_both_sides_within_radius(self):
+        # an east-west street through the crash, 200 m long
+        way = {"geometry": [{"lat": 29.75, "lon": -95.361}, {"lat": 29.75, "lon": -95.359}]}
+        pts = places.sample_frontages([way], 29.75, -95.36, 60)
+        self.assertTrue(pts)
+        for la, ln in pts:
+            self.assertLessEqual(places.haversine_m(29.75, -95.36, la, ln), 61)
+            self.assertAlmostEqual(abs(places.haversine_m(29.75, ln, la, ln)), 15, delta=1)
+        self.assertTrue(any(la > 29.75 for la, _ in pts) and any(la < 29.75 for la, _ in pts))
+        # nearest first
+        d = [places.haversine_m(29.75, -95.36, la, ln) for la, ln in pts]
+        self.assertEqual(d, sorted(d))
+        # duplicate street geometry adds no new points
+        self.assertEqual(len(places.sample_frontages([way, way], 29.75, -95.36, 60)), len(pts))
+
+    def test_premise_from_reverse_and_dedupe_key(self):
+        rev = {"osm_type": "way", "osm_id": 77, "lat": "29.7501", "lon": "-95.36",
+               "class": "building", "type": "house",
+               "address": {"house_number": "1020", "road": "West 14th Street", "city": "Houston",
+                           "ISO3166-2-lvl4": "US-TX", "postcode": "77008"}}
+        p = places.premise_from_reverse(rev, 29.75, -95.36)
+        self.assertEqual(p["kind"], "residence")
+        self.assertEqual(p["sources"], ["nominatim"])
+        self.assertEqual(p["address"]["full"], "1020 West 14th Street, Houston, TX 77008")
+        self.assertTrue(places._complete(p["address"]))
+        self.assertEqual(places._addr_key("1020", "West  14th street"), places._addr_key("1020 ", "west 14th Street"))
+        self.assertIsNone(places.premise_from_reverse({"class": "highway", "address": {"road": "X"}}, 0, 0))
+
+    def test_commercial_labelled_business(self):
+        rev = {"class": "shop", "type": "bakery", "name": "Bun", "lat": "1", "lon": "1",
+               "address": {"house_number": "5", "road": "Main St"}}
+        self.assertEqual(places.premise_from_reverse(rev, 1, 1)["kind"], "business")
+        el = {"type": "way", "id": 1, "center": {"lat": 1, "lon": 1},
+              "tags": {"building": "retail", "addr:housenumber": "5", "addr:street": "Main St"}}
+        self.assertEqual(places.premise_from_element(el, 1, 1)["kind"], "business")
+
 
 if __name__ == "__main__":
     unittest.main()
