@@ -162,3 +162,4 @@ dialog form{text-align:right;margin-bottom:8px}
 .ld-done{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:40vh;gap:8px;font-size:20px}
 .ld-done p{font-size:15px;color:var(--soft,#9fb2ba);margin:0;max-width:26em}
 @media(prefers-reduced-motion:reduce){.ld{animation:none}}
+@media print{.ld{display:none!important}}

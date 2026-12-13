@@ -5,7 +5,7 @@
 (() => {
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let root = null, lastFocus = null, timer = 0;
+let root = null, lastFocus = null, timer = 0, curId = null;
 
 function place() {
   if (!root) return;
@@ -46,7 +46,10 @@ function close(msg) {
   root.hidden = true;
   document.removeEventListener('keydown', onKey, true);
   removeEventListener('resize', place);
-  if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
+  // The list re-renders while the drawer is open, so the card that opened it may be gone: refocus its replacement.
+  const back = lastFocus && document.contains(lastFocus) ? lastFocus
+    : curId != null && document.querySelector(`.card[data-id="${CSS.escape(String(curId))}"]`);
+  if (back) back.focus();
 }
 
 function recipient(p) {
@@ -70,6 +73,7 @@ function open(p, draftText, onApprove, opts = {}) {
     document.body.appendChild(root);
   }
   if (root.hidden) lastFocus = document.activeElement;
+  curId = p.id;
   const ok = !!opts.approved;
   root.innerHTML = `<div class="ld-head">
       <button type="button" class="ld-back" data-ld="back">‹ Back</button>
