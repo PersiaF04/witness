@@ -36,6 +36,10 @@ Type a US crash location. In minutes, a paralegal gets:
 - **Drafted preservation letters.** For each camera premises, a letter naming the
   premises, the mailable address, the incident window and where the camera was seen.
   **A human approves each letter. Nothing is mailed from the app.**
+- **Take it with you.** Both lists download as CSV in one click, and approved
+  letters print one-per-page with firm, paralegal and date filled once.
+- **Works on a phone.** The whole flow — map, live agent walk, evidence photos,
+  letters — is checked at 390 px.
 
 ## How it works, step by step
 
@@ -75,11 +79,11 @@ Type a US crash location. In minutes, a paralegal gets:
   `/api/geocode`, `/api/businesses`, `/api/scan` (SSE), `/evidence/<file>.png`.
 - **List 1:** OpenStreetMap Overpass + Nominatim — public data, no API keys,
   usage-policy-respecting.
-- **List 2:** AutoCua computer-use agent driving Google Street View; Claude judges
-  each frontage screenshot.
+- **List 2:** AutoCua computer-use agent driving Google Street View (Mapillary as a
+  second source); Claude judges each frontage screenshot.
 - **Frontend:** vanilla JS + Leaflet, served by the same app. Designed for a
-  non-technical paralegal: one input, one button, plain words, one Approve per
-  letter.
+  non-technical paralegal: one input, one button, a three-step progress story,
+  cameras as big photo cards, one Approve per letter — on desktop and phone.
 
 ## What is next
 
