@@ -16,7 +16,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 /* ---------- state ---------- */
 let S = fresh();
 function fresh() {
-  return { crash: null, premises: [], byId: {}, results: {}, sel: null, approved: new Set(), edits: {}, running: false, done: false, demo: false, cameras: 0, step: 0, showbiz: false, frames: {}, aviewId: null, aviewSel: null, aviewLatest: null, aviewUntil: 0, aviewFlash: 0 };
+  return { crash: null, premises: [], byId: {}, results: {}, sel: null, approved: new Set(), edits: {}, running: false, done: false, demo: false, cameras: 0, step: 0, showbiz: false, frames: {}, aviewId: null, aviewSel: null, aviewLatest: null, aviewUntil: 0, aviewFlash: 0, aviewOff: false };
 }
 
 /* ---------- map (MapLibre GL, pitched 3D) ---------- */
@@ -25,7 +25,7 @@ const NOOP = new Proxy(function () {}, { get: () => NOOP, apply: () => undefined
 let MAP_OK = true, map;
 try {
   map = new maplibregl.Map({
-    container: 'map', style: 'https://tiles.openfreemap.org/styles/liberty',
+    container: 'map', style: 'https://tiles.openfreemap.org/styles/dark',
     center: [-98.35, 39.5], zoom: 3, maxPitch: 75, attributionControl: { compact: true }
   });
 } catch (e) { console.warn('3D map unavailable', e); MAP_OK = false; map = NOOP; }
@@ -47,13 +47,13 @@ function squarePoly(p, half) {
 map.on('load', () => {
   const layers = map.getStyle().layers, firstSymbol = layers.find(l => l.type === 'symbol')?.id;
   const ext = layers.filter(l => l.type === 'fill-extrusion');
-  if (ext.length) for (const l of ext) { map.setPaintProperty(l.id, 'fill-extrusion-color', '#d9dcdf'); map.setPaintProperty(l.id, 'fill-extrusion-opacity', 0.85); }
+  if (ext.length) for (const l of ext) { map.setPaintProperty(l.id, 'fill-extrusion-color', '#3d4f61'); map.setPaintProperty(l.id, 'fill-extrusion-opacity', 0.85); }
   else map.addLayer({ id: 'w-buildings', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
-    paint: { 'fill-extrusion-color': '#d9dcdf', 'fill-extrusion-opacity': 0.85,
+    paint: { 'fill-extrusion-color': '#3d4f61', 'fill-extrusion-opacity': 0.85,
       'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0] } }, firstSymbol);
   map.addSource('radius', { type: 'geojson', data: srcData.radius });
-  map.addLayer({ id: 'radius-fill', type: 'fill', source: 'radius', paint: { 'fill-color': '#bfe3ee', 'fill-opacity': 0.3 } }, ext[0]?.id || 'w-buildings');
-  map.addLayer({ id: 'radius-line', type: 'line', source: 'radius', paint: { 'line-color': '#a8551b', 'line-width': 2, 'line-dasharray': [3, 3] } });
+  map.addLayer({ id: 'radius-fill', type: 'fill', source: 'radius', paint: { 'fill-color': '#22404f', 'fill-opacity': 0.4 } }, ext[0]?.id || 'w-buildings');
+  map.addLayer({ id: 'radius-line', type: 'line', source: 'radius', paint: { 'line-color': '#d6127e', 'line-width': 2, 'line-dasharray': [3, 3] } });
   map.addSource('premises', { type: 'geojson', data: srcData.premises });
   const color = ['match', ['get', 'state'], 'cam', COLORS.cam, 'no', COLORS.no, COLORS.wait];
   map.addLayer({ id: 'premises-3d', type: 'fill-extrusion', source: 'premises', filter: ['==', '$type', 'Polygon'],
@@ -96,7 +96,7 @@ function orbitOut() {
   if (!REDUCED) map.once('moveend', () => { if (S.done && gen === orbitGen) startOrbit(); });
 }
 
-const COLORS = { wait: '#a8551b', cam: '#d6127e', no: '#8a979d' };
+const COLORS = { wait: '#d98a50', cam: '#d6127e', no: '#8a979d' };
 function pinState(p) {
   const r = S.results[p.id];
   if (!r) return 'wait';
@@ -241,6 +241,7 @@ function onFrame(ev) {
   showFrame(S.aviewSel || id);
 }
 function showFrame(id) {
+  if (S.aviewOff) return;
   const f = S.frames[id];
   if (!f) return;
   S.aviewId = id;
@@ -258,6 +259,7 @@ function paintDots() {
   }
 }
 function flashFound(r) {
+  if (S.aviewOff) return;
   const el = $('aview'), name = S.byId[r.premise_id]?.name;
   el.hidden = false;
   el.classList.add('found');
@@ -311,6 +313,7 @@ function finish(n) {
   if (S.done) return;
   S.done = true; S.running = false; hideAgent(); orbitOut();
   if (Date.now() >= S.aviewUntil) $('aview').hidden = true;
+  if (Object.keys(S.frames).length) $('replay').hidden = false;
   // Anything never looked at counts as skipped.
   for (const p of scanned()) if (!S.results[p.id]) { S.results[p.id] = { premise_id: p.id, camera_visible: false, skipped: true }; refreshPin(p.id); }
   S.step = 3; S.cameras = n;
@@ -405,15 +408,22 @@ Sincerely,
 [Paralegal name]
 [Firm name, phone]${ccOwner(p)}`;
 }
+function letterOpen(open) {
+  $('letter').hidden = !open;
+  document.querySelector('header').inert = open;
+  document.querySelector('main').inert = open;
+}
 function renderLetter() {
-  const el = $('letter');
   const p = S.byId[S.sel];
-  if (!p || !S.results[p.id]?.camera_visible) { el.hidden = true; return; }
-  el.hidden = false;
+  if (!p || !S.results[p.id]?.camera_visible) { if (!$('letter').hidden) letterOpen(false); return; }
+  const wasHidden = $('letter').hidden;
+  letterOpen(true);
+  const el = $('letter');
   const ok = S.approved.has(p.id);
   const list = cams();
   const left = list.filter(c => !S.approved.has(c.id)).length;
-  el.innerHTML = `<h2>Letter to ${esc(p.name)}</h2>
+  el.innerHTML = `<button class="lback" id="lback" type="button">← Back to the list</button>
+    <h2>Letter to ${esc(p.name)}</h2>
     <p class="prog">Letter ${list.findIndex(c => c.id === p.id) + 1} of ${list.length} — read it, change anything in the box, then press Approve.</p>
     <label class="sr" for="lettertext">Letter text, you can edit it</label>
     <textarea id="lettertext">${esc(S.edits[p.id] ?? letterText(p))}</textarea>
@@ -422,6 +432,7 @@ function renderLetter() {
       <button id="approveall" ${left ? '' : 'disabled'}>${left ? `Approve all ${list.length}` : `All ${list.length} approved`}</button>
     </div>
     <p class="note">Nothing is sent from here — approving marks the letter ready to mail.</p>`;
+  if (wasHidden) $('lback').focus();
 }
 function saveEdit() {
   const t = $('lettertext');
@@ -441,9 +452,6 @@ function select(id, fromMap) {
   renderList(); renderLetter();
   const row = document.querySelector(`[data-id="${CSS.escape(id)}"]`);
   if (row && fromMap) row.scrollIntoView({ block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' });
-  if (S.results[id]?.camera_visible && matchMedia('(max-width:860px)').matches) {
-    $('letter').scrollIntoView({ block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' });
-  }
 }
 
 /* ---------- zoom dialog ---------- */
@@ -489,10 +497,27 @@ function afterApprove() {
 $('letter').addEventListener('click', e => {
   if (e.target.id === 'approve') { saveEdit(); S.approved.add(S.sel); }
   else if (e.target.id === 'approveall') { saveEdit(); cams().forEach(c => S.approved.add(c.id)); }
+  else if (e.target.id === 'lback') {
+    saveEdit(); letterOpen(false);
+    document.querySelector(`[data-id="${CSS.escape(S.sel)}"]`)?.focus();
+    return;
+  }
   else return;
   afterApprove();
 });
 $('zoom').addEventListener('click', e => { if (e.target === $('zoom')) $('zoom').close(); });
+$('aviewx').addEventListener('click', () => {
+  $('aview').hidden = true; S.aviewOff = true;
+  if (S.done && Object.keys(S.frames).length) $('replay').hidden = false;
+});
+$('replay').addEventListener('click', () => {
+  const id = S.aviewSel || S.aviewLatest;
+  if (!id || !S.frames[id]) return;
+  S.aviewOff = false;
+  showFrame(id);
+  $('aviewname').textContent = 'Replay — ' + S.frames[id].name;
+  $('replay').hidden = true;
+});
 $('aviewdots').addEventListener('click', e => {
   const b = e.target.closest('[data-aprem]');
   if (!b || !S.frames[b.dataset.aprem]) return;
@@ -513,8 +538,8 @@ $('f').addEventListener('submit', e => {
 function reset() {
   S = fresh(); scanSet = null; scanTotal = 0; scanIdx = 0;
   clearMap();
-  $('letter').hidden = true; $('biztoggle').setAttribute('aria-expanded', 'false');
-  $('aview').hidden = true; $('aview').classList.remove('found');
+  letterOpen(false); $('biztoggle').setAttribute('aria-expanded', 'false');
+  $('aview').hidden = true; $('aview').classList.remove('found'); $('replay').hidden = true;
   counts(); renderList();
 }
 function begin(crash, premises) {

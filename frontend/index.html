@@ -28,7 +28,7 @@
     <div id="map" role="region" aria-label="Map around the crash"></div>
     <div class="status" id="status" role="status" aria-live="polite">Type where the crash happened and press <b>Find footage</b> — or tap a sample crash below.</div>
     <div class="aview" id="aview" hidden>
-      <div class="aview-head"><b>What the agent sees</b><span id="aviewname">…</span></div>
+      <div class="aview-head"><b>What the agent sees</b><span id="aviewname">…</span><button class="ax" id="aviewx" type="button" aria-label="Hide the agent's view">×</button></div>
       <img id="aviewimg" alt="What the agent is looking at right now">
       <div class="aview-dots" id="aviewdots" hidden></div>
     </div>
@@ -37,15 +37,16 @@
       <span><i class="dot brown"></i>Not checked yet</span>
       <span><i class="dot grey"></i>No camera / not sure / not checked (time limit)</span>
     </div>
+    <button class="replay" id="replay" type="button" hidden>Replay what the agent saw</button>
   </section>
   <aside>
     <div class="tabs" role="group" aria-label="Other places and actions">
       <button type="button" id="biztoggle" aria-expanded="false">Other places nearby (0) <span class="chev" aria-hidden="true">▾</span></button>
     </div>
     <div class="list" id="list" role="tabpanel"></div>
-    <div class="letter" id="letter" hidden></div>
   </aside>
 </main>
+<div class="letter" id="letter" hidden></div>
 <dialog id="zoom">
   <form method="dialog"><button class="close" aria-label="Close">Close</button></form>
   <img id="zoomimg" alt="">
