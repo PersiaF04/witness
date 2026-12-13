@@ -98,8 +98,9 @@ function orbitOut() {
   if (!found.length) { b.extend([c.lng - dx, c.lat - dy]); b.extend([c.lng + dx, c.lat + dy]); }
   for (const pt of pts) b.extend(pt);
   const cv = map.getCanvas(), pad = Math.round(Math.min(64, cv.clientWidth * .12, cv.clientHeight * .12));
-  const cam = map.cameraForBounds(b, { padding: { top: pad, bottom: pad + 24, left: pad, right: pad }, maxZoom: 18 });
-  map.easeTo({ ...(cam || { center: [c.lng, c.lat], zoom: 16.8 }), bearing: map.getBearing(), pitch: 50, duration: REDUCED ? 0 : 2500 });
+  // Fit at the final bearing; step back 0.5 zoom so pitch and the slow orbit keep every pin in view.
+  const bearing = map.getBearing(), cam = map.cameraForBounds(b, { padding: { top: pad, bottom: pad + 24, left: pad, right: pad }, bearing, maxZoom: 18 });
+  map.easeTo({ center: cam?.center || [c.lng, c.lat], zoom: cam ? cam.zoom - .5 : 16.8, bearing, pitch: 50, duration: REDUCED ? 0 : 2500 });
   if (!REDUCED) map.once('moveend', () => { if (S.done && gen === orbitGen) startOrbit(); });
 }
 
@@ -386,8 +387,9 @@ function renderList() {
   const all = S.premises.slice().sort((a, b) => (a.distance_m ?? 0) - (b.distance_m ?? 0));
   const head = `<div class="rt-head"><span>${all.length} ${all.length === 1 ? 'place' : 'places'} within ${RADIUS} m</span><button type="button" class="go rt-act" data-act="csv">Download list (CSV)</button></div>`;
   el.innerHTML = head + all.map(p => {
-    const addr = p.address?.full || '', n = norm(p.name), same = n.length > 3 && (norm(addr) === n || norm(addr).startsWith(n + ' '));
-    const bits = [same ? '' : esc(addr || 'Address not listed'),
+    const a = p.address || {}, n = norm(p.name), same = n.length > 3 && (norm(a.line) === n || norm(a.full) === n);
+    const place = [[a.city, a.state].filter(Boolean).join(', '), a.zip].filter(Boolean).join(' ');
+    const bits = [same ? esc(place) : esc(a.full || 'Address not listed'),
       p.phone ? `<a href="tel:${esc(p.phone.replace(/[^+\d]/g, ''))}">${esc(p.phone)}</a>` : '',
       p.website ? `<a href="${esc(p.website)}" target="_blank" rel="noopener">${esc(p.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, ''))}</a>` : ''].filter(Boolean);
     return `<div class="rt-row${S.sel === p.id ? ' on' : ''}" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.name)}, show on map">
