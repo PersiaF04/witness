@@ -6,6 +6,7 @@ import base64
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 MAGENTA = "#d6127e"
@@ -13,6 +14,7 @@ MAGENTA = "#d6127e"
 MODELS = ("claude-haiku-5-5", "claude-sonnet-5-5")
 MAX_WIDTH, JPEG_QUALITY = 1280, 80
 API_TIMEOUT_S, API_RETRIES = 25.0, 1
+FINAL_API_TIMEOUT_S = 20.0  # final mode: one try, capped, so a slow call cannot stall the race
 FINAL_MODE = False  # set by scan.scan(final=True): no tiling, whole building band only
 PROMPT = """This is a Google Street View screenshot of a building. Is a security camera
 (dome, bullet, PTZ or doorbell camera) clearly visible on the building? Answer ONLY with JSON:
@@ -105,7 +107,8 @@ def vision_check(png: Path, prompt: str = PROMPT, band: bool | None = None) -> d
             print("[witness] vision check skipped: no ANTHROPIC_API_KEY", flush=True)
             return parse_verdict("")
         data, size, back = prepare_image(png, FINAL_MODE if band is None else band)
-        client = anthropic.Anthropic(timeout=API_TIMEOUT_S, max_retries=API_RETRIES)
+        client = (anthropic.Anthropic(timeout=FINAL_API_TIMEOUT_S, max_retries=0) if FINAL_MODE
+                  else anthropic.Anthropic(timeout=API_TIMEOUT_S, max_retries=API_RETRIES))
         content = [
             {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                          "data": base64.b64encode(data).decode()}},
@@ -113,17 +116,19 @@ def vision_check(png: Path, prompt: str = PROMPT, band: bool | None = None) -> d
         ]
         for model in MODELS:
             try:
+                t0 = time.monotonic()
                 msg = client.messages.create(model=model, max_tokens=300,
                                              messages=[{"role": "user", "content": content}])
             except anthropic.NotFoundError:
                 continue
+            print(f"[timing] vision api {model} {time.monotonic() - t0:.1f}s", flush=True)
             text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
             v = parse_verdict(text, size)
             return {**v, "box": back(v["box"])}
         print("[witness] vision check failed: no model available", flush=True)
     except Exception as e:
         print(f"[witness] vision check failed: {type(e).__name__}: {e}", flush=True)
-    return parse_verdict("")
+    return {**parse_verdict(""), "failed": True}
 
 
 def mark_camera(png: Path, box: list[int], zoom_path: Path) -> bool:

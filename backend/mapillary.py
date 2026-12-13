@@ -24,9 +24,10 @@ except ImportError:  # run as a script from backend/
     from panos import bearing
 
 GRAPH = "https://graph.mapillary.com/images"
-FIELDS = "id,thumb_2048_url,computed_compass_angle,compass_angle,geometry,captured_at,is_pano"
+FIELDS = "id,thumb_1024_url,thumb_2048_url,computed_compass_angle,compass_angle,geometry,captured_at,is_pano"
 MAX_ANGLE = 35.0
 MIN_CONFIDENCE = 0.7
+DOWNLOAD_TIMEOUT_S = 10.0  # a stalled image download must not eat the premises' budget
 EVIDENCE_DIR = Path(__file__).resolve().parent.parent / "evidence"
 
 
@@ -87,7 +88,8 @@ def pick_views(images: list[dict], lat: float, lng: float, max_n: int = 3,
             ilng, ilat = (float(v) for v in im["geometry"]["coordinates"][:2])
         except (KeyError, TypeError, ValueError):
             continue
-        if not im.get("thumb_2048_url") or not im.get("id"):
+        url = im.get("thumb_1024_url") or im.get("thumb_2048_url")  # 1024 px: quicker, enough
+        if not url or not im.get("id"):
             continue
         to_premise = bearing(ilat, ilng, lat, lng)
         cam = im.get("computed_compass_angle")
@@ -103,7 +105,7 @@ def pick_views(images: list[dict], lat: float, lng: float, max_n: int = 3,
                 continue
         dist = distance_m(ilat, ilng, lat, lng)
         out.append((score(err, dist, im.get("captured_at"), now), {
-            "id": str(im["id"]), "url": im["thumb_2048_url"], "lat": ilat, "lng": ilng,
+            "id": str(im["id"]), "url": url, "lat": ilat, "lng": ilng,
             "heading": round(heading, 1), "captured_at": im.get("captured_at"),
             "is_pano": bool(im.get("is_pano")), "distance_m": round(dist, 1),
             "viewer": viewer_url(im["id"], ilat, ilng)}))
@@ -125,6 +127,7 @@ def find_views(lat: float, lng: float, radius_m: float = 40, max_n: int = 3,
         return []
     params = {"access_token": token, "fields": FIELDS, "limit": 50,
               "bbox": ",".join(f"{v:.6f}" for v in bbox(lat, lng, radius_m))}
+    t0 = time.monotonic()
     try:
         if client is None:
             with httpx.Client(timeout=10) as c:
@@ -136,7 +139,9 @@ def find_views(lat: float, lng: float, radius_m: float = 40, max_n: int = 3,
     except Exception as e:  # never echo the request URL: it holds the token
         print(f"[witness] mapillary lookup failed: {type(e).__name__}", flush=True)
         return []
-    return pick_views(images, lat, lng, max_n)
+    views = pick_views(images, lat, lng, max_n)
+    print(f"[timing] mly find_views {time.monotonic() - t0:.1f}s ({len(views)} views)", flush=True)
+    return views
 
 
 def viewer_pano(view: dict) -> dict:
@@ -145,30 +150,50 @@ def viewer_pano(view: dict) -> dict:
             "url": view["viewer"], "source": "mapillary"}
 
 
+def download(url: str, limit_s: float = DOWNLOAD_TIMEOUT_S) -> bytes:
+    """GET with a cap on the whole transfer: httpx's timeout is per read, and a CDN trickling
+    bytes once held a download for 50 s."""
+    end, chunks = time.monotonic() + limit_s, []
+    with httpx.stream("GET", url, timeout=limit_s, follow_redirects=True) as r:
+        r.raise_for_status()
+        for chunk in r.iter_bytes():
+            chunks.append(chunk)
+            if time.monotonic() > end:
+                raise TimeoutError("download ran past its limit")
+    return b"".join(chunks)
+
+
 def check_views(premise: dict, views: list[dict], tries: int = 2,
                 negative: bool = False) -> dict | None:
     """Vision-check the best 1-2 images; a contract result when a camera is found, else None
     (or, with `negative`, a no-camera result carrying the first checked image as evidence)."""
-    miss = None
+    miss, checked = None, 0
     stem_id = re.sub(r"[^a-zA-Z0-9-]", "_", str(premise["id"]))
     for view in views[:tries]:
         try:
             from PIL import Image
 
-            r = httpx.get(view["url"], timeout=20, follow_redirects=True)
-            r.raise_for_status()
+            t0 = time.monotonic()
+            body = download(view["url"])
+            print(f"[timing] mly download {premise['id']} {time.monotonic() - t0:.1f}s "
+                  f"{len(body) // 1024} KB", flush=True)
             stem = f"{stem_id}-mly-{view['id']}-{int(time.time())}"
             png, zoom = EVIDENCE_DIR / f"{stem}.png", EVIDENCE_DIR / f"{stem}-zoom.png"
             EVIDENCE_DIR.mkdir(exist_ok=True)
-            Image.open(io.BytesIO(r.content)).convert("RGB").save(png)
+            Image.open(io.BytesIO(body)).convert("RGB").save(png)
         except Exception as e:  # the signed thumb URL holds no token, but keep logs terse
             print(f"[witness] mapillary image download failed: {type(e).__name__}", flush=True)
             continue
+        t0 = time.monotonic()
         seen = vision_check_tiled(png)
+        print(f"[timing] mly vision {premise['id']} {time.monotonic() - t0:.1f}s", flush=True)
+        if seen.get("failed"):  # no answer from the model is not a no-camera finding
+            continue
+        checked += 1
         if not (seen["camera_visible"] and seen["box"] and seen["confidence"] >= MIN_CONFIDENCE):
             if negative and miss is None:
                 miss = {"type": "result", "premise_id": premise["id"], "camera_visible": False,
-                        "where": seen.get("what") or "No camera seen in street imagery",
+                        "where": "No camera seen",
                         "confidence": seen["confidence"], "evidence_url": f"/evidence/{png.name}",
                         "evidence_zoom_url": None, "source": "mapillary",
                         "captured_at": view.get("captured_at"),
@@ -181,4 +206,6 @@ def check_views(premise: dict, views: list[dict], tries: int = 2,
                 "evidence_zoom_url": f"/evidence/{zoom.name}" if zoomed else None,
                 "source": "mapillary", "captured_at": view.get("captured_at"),
                 "street_view_url": view["viewer"], "heading": view["heading"]}
+    if miss:
+        miss["where"] = f"No camera seen (checked {checked} photo{'s' if checked != 1 else ''})"
     return miss

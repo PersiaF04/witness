@@ -9,7 +9,9 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 try:
@@ -44,7 +46,7 @@ the owner to preserve crash footage. Public imagery only. Do not sign in. Do not
 Say camera_visible true only if a security camera (dome, bullet, doorbell camera) is clearly visible."""
 
 
-BASE_PORT = 9300  # each concurrent run gets its own headless Chrome on BASE_PORT + slot
+BASE_PORT = int(os.environ.get("WITNESS_CUA_BASE_PORT", "9300")) # each concurrent run gets its own headless Chrome on BASE_PORT + slot
 # AutoCua's share of PREMISE_TIMEOUT_S: past this its premises is judged by the vision check
 # alone, leaving time for the screenshot and the check, so a slow walk still yields a result.
 AGENT_BUDGET_S = 55.0
@@ -239,8 +241,10 @@ async def scan_one(premise: dict, pano: dict | None, port: int | None = None,
         shot = save_agent_frame(premise["id"], evidence)
     else:
         LAST_FRAMES.pop(premise["id"], None)
-    seen = await asyncio.to_thread(vision_check, evidence) if shot else {"camera_visible": False,
+    seen = await _in_pool(vision_check, evidence) if shot else {"camera_visible": False,
                                                                         "confidence": 0.0, "box": None}
+    if seen.get("failed") and _evidence.FINAL_MODE:  # no answer is not a no-camera finding
+        return None
     zoomed = bool(shot and seen["camera_visible"] and seen["box"]
                   and await asyncio.to_thread(mark_camera, evidence, seen["box"], zoom))
     if drifted:
@@ -297,10 +301,21 @@ async def scan_with_mapillary(p: dict, pano: dict, views: list[dict], port: int 
     return walk
 
 
-RACE_DEADLINE_S = 75.0  # final mode: a premises reports by then, from whatever has a verdict
+RACE_DEADLINE_S = 60.0  # final mode: a premises reports by then, from whatever has a verdict
+# Vision checks get their own threads: long AutoCua runs (and late ones still finishing) fill
+# asyncio's default pool, and a queued check would miss the race deadline.
+VISION_POOL = ThreadPoolExecutor(max_workers=12, thread_name_prefix="witness-vision")
 
 
-async def first_verdict(tasks: list, deadline: float = RACE_DEADLINE_S) -> dict | None:
+def _in_pool(fn, *args):
+    return asyncio.get_running_loop().run_in_executor(VISION_POOL, fn, *args)
+
+
+NEGATIVE_GRACE_S = 20.0  # once a no-camera verdict is in, others get this long to find a camera
+
+
+async def first_verdict(tasks: list, deadline: float = RACE_DEADLINE_S,
+                        grace: float = NEGATIVE_GRACE_S) -> dict | None:
     """Race verdict tasks: a confident camera from any returns at once; otherwise wait until all
     finish or `deadline` passes and return the first no-camera verdict in `tasks` order.
     Tasks still running are cancelled. Failed tasks and None results count as no verdict."""
@@ -319,6 +334,8 @@ async def first_verdict(tasks: list, deadline: float = RACE_DEADLINE_S) -> dict 
                 if isinstance(r, dict):
                     if r.get("camera_visible"):
                         return r
+                    if not results:  # first negative: the rest get a short grace, not the deadline
+                        end = min(end, loop.time() + grace)
                     results[t] = r
     finally:
         for t in pending:
@@ -332,9 +349,14 @@ async def direct_check(p: dict, pano: dict) -> dict | None:
         return None
     stem = f"{re.sub(r'[^a-zA-Z0-9-]', '_', str(p['id']))}-direct-{int(time.time())}"
     evidence, zoom = EVIDENCE_DIR / f"{stem}.png", EVIDENCE_DIR / f"{stem}-zoom.png"
-    if not await _screenshot([pano["url"]], evidence):
+    t0 = time.monotonic()
+    ok = await _screenshot([pano["url"]], evidence)
+    print(f"[timing] direct screenshot {p['id']} {time.monotonic() - t0:.1f}s ok={ok}", flush=True)
+    if not ok:
         return None
-    seen = await asyncio.to_thread(vision_check, evidence)
+    seen = await _in_pool(vision_check, evidence)
+    if seen.get("failed"):
+        return None
     hit = bool(seen["camera_visible"] and seen["box"] and seen["confidence"] >= MIN_CONFIDENCE)
     zoomed = hit and await asyncio.to_thread(mark_camera, evidence, seen["box"], zoom)
     return {"type": "result", "premise_id": p["id"], "camera_visible": hit,
@@ -348,16 +370,47 @@ async def scan_final(p: dict, pano: dict, views: list[dict], port: int | None = 
                      queue: asyncio.Queue | None = None) -> dict | None:
     """Final mode: AutoCua's walk, a direct vision check of our pano and the Mapillary check
     all start at t=0; first confident camera wins, else the best verdict by RACE_DEADLINE_S."""
-    tasks = [asyncio.ensure_future(scan_one(p, pano, port, queue)),
-             asyncio.ensure_future(direct_check(p, pano))]
-    if views:
-        tasks.append(asyncio.ensure_future(
-            asyncio.to_thread(mapillary.check_views, p, views, 1, True)))
-    return await first_verdict(tasks)
+    # the browser-free Mapillary check starts first: it is the quickest to a verdict
+    mly = asyncio.ensure_future(_in_pool(mapillary.check_views, p, views, 2, True)) if views else None
+    # a no-camera verdict prefers a real photo (Mapillary, our pano) over AutoCua's last frame
+    tasks = ([mly] if mly else []) + [asyncio.ensure_future(direct_check(p, pano)),
+                                      asyncio.ensure_future(scan_one(p, pano, port, queue))]
+    return await first_verdict(tasks) or not_in_time_result(p)
+
+
+def not_in_time_result(premise: dict) -> dict:
+    """No check reached a verdict by the deadline: say so plainly, not "no camera"."""
+    return {"type": "result", "premise_id": premise["id"], "camera_visible": False,
+            "where": "Could not check in time", "confidence": 0.0, "evidence_url": None,
+            "evidence_zoom_url": None}
+
+
+_PRELOADED = False
+
+
+def preload() -> None:
+    """Import AutoCua, the Anthropic SDK and PIL's codecs once, on one thread, before any
+    parallel run. On a cold server the Mapillary vision check spent ~258 s waiting on these
+    first imports while three AutoCua runs started (the API call itself took 2 s)."""
+    global _PRELOADED
+    if _PRELOADED:
+        return
+    t0 = time.monotonic()
+    try:
+        import anthropic  # noqa: F401
+        from PIL import Image
+
+        Image.init()
+        from AutoCua.agent_launcher import run_agent  # noqa: F401
+    except Exception as e:  # noqa: BLE001 - the runs report their own import errors
+        print(f"[witness] preload failed: {type(e).__name__}: {e}", flush=True)
+    _PRELOADED = True
+    print(f"[timing] preload {time.monotonic() - t0:.1f}s", flush=True)
 
 
 async def warmup() -> bool:
     """Open headless Chrome on Google Maps once and press "Reject all" if the consent page shows."""
+    await asyncio.to_thread(preload)
     from playwright.async_api import async_playwright
 
     async with async_playwright() as p:
@@ -379,6 +432,7 @@ async def scan(crash: dict, premises: list[dict], limit: int = 8, parallel: int 
     """Yield contract events. Nearest premises first; `parallel` agents at once.
     `final`: race every check per premises (scan_final), one band-cropped vision call each."""
     _evidence.FINAL_MODE = final
+    await asyncio.to_thread(preload)
     todo = sorted(premises, key=lambda p: p.get("distance_m", 0))[:limit]
     yield {"type": "start", "total": len(todo)}
     queue: asyncio.Queue = asyncio.Queue()
@@ -398,7 +452,10 @@ async def scan(crash: dict, premises: list[dict], limit: int = 8, parallel: int 
         try:
             run = (scan_final(p, pano, views, port, queue) if final
                    else scan_with_mapillary(p, pano, views, port, queue))
+            t0 = time.monotonic()
             res = await asyncio.wait_for(run, PREMISE_TIMEOUT_S)
+            print(f"[timing] premise {p['id']} {time.monotonic() - t0:.1f}s "
+                  f"source={(res or {}).get('source', 'google')} verdict={res is not None}", flush=True)
             if res is None:
                 raise asyncio.TimeoutError
             await queue.put(res)
