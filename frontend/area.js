@@ -7,7 +7,7 @@
   if (practice) return;
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  let card = null, seq = 0;
+  let card = null, seq = 0, at = '';
 
   function mount() {
     if (card) return card;
@@ -26,6 +26,7 @@
     const el = mount();
     if (!el) return;
     const mine = ++seq;
+    at = `${(+lat).toFixed(4)},${(+lng).toFixed(4)}`;
     el.hidden = true;
     try {
       const r = await fetch(`${API}/api/area?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`);
@@ -42,7 +43,11 @@
   window.fetch = function (input, init) {
     try {
       const url = typeof input === 'string' ? input : input.url;
-      if (/\/api\/businesses(\?|$)/.test(url) && card) { seq++; card.hidden = true; } // new search: drop the old area
+      const m = /\/api\/businesses\?(.*)$/.exec(url);
+      if (m && card) { // a search at a different place drops the old area; a contact refresh here keeps it
+        const q = new URLSearchParams(m[1]);
+        if (`${(+q.get('lat')).toFixed(4)},${(+q.get('lng')).toFixed(4)}` !== at) { seq++; card.hidden = true; }
+      }
       if (/\/api\/scan(\?|$)/.test(url) && init && typeof init.body === 'string') {
         const b = JSON.parse(init.body);
         if (b && b.lat != null && b.lng != null) load(b.lat, b.lng);
