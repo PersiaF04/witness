@@ -12,7 +12,7 @@ here = pathlib.Path(__file__).resolve().parent
 VW = {"width": 1440, "height": 900}
 
 with sync_playwright() as pw:
-    b = pw.chromium.launch(channel="chrome", headless=True)
+    b = pw.chromium.launch(channel="chrome", headless=True, args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
     pg = b.new_page(viewport=VW)
     for k in ("title", "problem", "end"):
         pg.goto((here / "card.html").as_uri() + "?k=" + k)
@@ -30,7 +30,7 @@ with sync_playwright() as pw:
     mark = {}
     def m(name): mark[name] = round(time.monotonic() - t0, 2)
     pg.goto("http://127.0.0.1:8787/?demo")
-    pg.wait_for_timeout(2500)
+    pg.wait_for_timeout(4000)
     m("s3")
     pg.click("#addr", click_count=3)
     pg.keyboard.type("South Congress Ave, Austin", delay=80)
