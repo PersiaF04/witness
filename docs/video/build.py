@@ -12,7 +12,8 @@ FF, FP = str(BIN / "ffmpeg"), str(BIN / "ffprobe")
 REC, VOICE, WORK = HERE / "rec", HERE / "voice", HERE / "build"
 voiced = "--voice" in sys.argv
 scenes = json.loads((HERE / "scenes.json").read_text(encoding="utf-8"))
-marks = json.loads((REC / "marks.json").read_text())
+marks = {**json.loads((REC / "marks.json").read_text()),
+         **(json.loads((REC / "marks_real.json").read_text()) if (REC / "marks_real.json").exists() else {})}
 W, H, FPS, X = 1440, 900, 30, 8 / 30  # 8-frame crossfades
 
 def dur(p):
@@ -48,6 +49,15 @@ for s in scenes:
             inp += ["-loop", "1", "-framerate", str(FPS), "-t", f"{half}", "-i", str(REC / img)]
             fc.append(f"[{i}:v]scale=-2:{H},crop={W}:{H},setsar=1,{push(1.12, 0.5 + 0.1 * (-1) ** i, 0.45, int(half * FPS))},trim=duration={half}[k{i}]")
         vf = ";".join(fc) + ";" + "".join(f"[k{i}]" for i in range(len(s["src"]))) + f"concat=n={len(s['src'])}:v=1"
+    elif s["kind"] == "hero":
+        # push in on the real street photo towards the camera, then the ringed close-up with a pulsing ring
+        a, bdur = d * 0.55, d * 0.45
+        inp = ["-loop", "1", "-framerate", str(FPS), "-t", f"{a}", "-i", str(REC / s["src"]),
+               "-loop", "1", "-framerate", str(FPS), "-t", f"{bdur}", "-i", str(REC / s["zoomsrc"])]
+        vf = (f"[0:v]scale=-2:{H},crop={W}:{H},setsar=1,{push(2.4, s['cx'], s['cy'], int(a * FPS))},trim=duration={a}[h0];"
+              f"[1:v]scale=1080:810:flags=lanczos,setsar=1,pad={W}:{H}:(ow-iw)/2:20:color=0x13242e,"
+              f"drawbox=x=(iw-1080)/2-14:y=6:w=1108:h=838:color=0xd6127e:t=10:enable='lt(mod(t,0.9),0.45)',"
+              f"fps={FPS},trim=duration={bdur}[h1];[h0][h1]concat=n=2:v=1")
     else:
         f = s["from"]; f = marks[f] if isinstance(f, str) else f
         inp = ["-ss", f"{f}", "-t", f"{d}", "-i", str(REC / s["src"])]
@@ -79,9 +89,12 @@ if voiced:
     fc.append("".join(f"[a{i}]" for i in range(len(scenes))) + f"amix=inputs={len(scenes)}:normalize=0,apad,atrim=duration={total:.3f},asplit=2[voice][key]")
     m = VOICE / "music.mp3"
     if m.exists():
-        inp += ["-stream_loop", "-1", "-i", str(m)]
+        inp += ["-i", str(m)]
         mi = k + len(scenes)
-        fc.append(f"[{mi}:a]aresample=44100,aformat=channel_layouts=stereo,atrim=duration={total:.3f},volume=-17dB,"
+        # three copies joined with 4 s crossfades: no audible loop seam
+        fc.append(f"[{mi}:a]aresample=44100,aformat=channel_layouts=stereo,asplit=3[m1][m2][m3];"
+                  f"[m1][m2]acrossfade=d=4:c1=tri:c2=tri[m12];[m12][m3]acrossfade=d=4:c1=tri:c2=tri[mloop]")
+        fc.append(f"[mloop]aresample=44100,aformat=channel_layouts=stereo,atrim=duration={total:.3f},volume=-17dB,"
                   f"afade=t=in:d=1.5,afade=t=out:st={total-3:.2f}:d=3[mus]")
         fc.append("[mus][key]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=400[duck]")
         fc.append("[voice][duck]amix=inputs=2:normalize=0,alimiter=limit=0.95[aout]")
