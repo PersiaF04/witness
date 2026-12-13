@@ -26,6 +26,12 @@ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
 }).addTo(map);
 const layer = L.layerGroup().addTo(map);
 let pins = {}, agent = null, agentAnim = null;
+let resizeT;
+window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => map.invalidateSize(), 150); });
+function flyToCrash() {
+  map.flyTo([S.crash.lat, S.crash.lng], 18, { duration: REDUCED ? 0 : 1.2 });
+  setTimeout(() => map.invalidateSize(), REDUCED ? 60 : 1400);
+}
 
 const COLORS = { wait: '#a8551b', cam: '#d6127e', no: '#8a979d' };
 function pinStyle(state, on) {
@@ -87,6 +93,25 @@ function moveAgent(lat, lng) {
   agentAnim = requestAnimationFrame(step);
 }
 function hideAgent() { if (agent) { layer.removeLayer(agent); agent = null; } }
+
+/* If list 1 arrived before contact enrichment finished, top it up once in place. */
+function refreshContacts(crash) {
+  setTimeout(async () => {
+    try {
+      const b = await getJSON(`/api/businesses?lat=${crash.lat}&lng=${crash.lng}&radius=${RADIUS}`);
+      for (const np of b.premises || []) {
+        const p = S.byId[np.id];
+        if (!p) continue;
+        p.phone = np.phone || p.phone;
+        p.website = np.website || p.website;
+        p.email = np.email || p.email;
+        if (np.address?.full && !p.address?.full) p.address = np.address;
+        if (np.sources) p.sources = np.sources;
+      }
+      if (S.tab === 'biz') renderList();
+    } catch (e) { console.warn('Contact refresh failed', e); }
+  }, 20000);
+}
 
 /* ---------- status line ---------- */
 function status(html, opts = {}) {
@@ -158,7 +183,7 @@ function finish(n) {
   for (const p of scanned()) if (!S.results[p.id]) { S.results[p.id] = { premise_id: p.id, camera_visible: false, skipped: true }; refreshPin(p.id); }
   const places = n === 1 ? '1 place has' : `${n} places have`;
   const letters = n === 1 ? '1 letter ready' : `${n} letters ready`;
-  status(n ? `${places} a camera. ${letters}. Pick a camera in the list to read its letter.` : 'No clear cameras found near the crash.', { done: true });
+  status(n ? `${places} a camera. ${letters} — read each one and press Approve.` : 'No clear cameras found near the crash. The businesses tab still lists places you could contact.', { done: true });
   $('go').disabled = false; $('go').textContent = 'Find footage';
   if (n && !S.sel) { const first = cams()[0]; if (first) select(first.id, false); }
   S.tab = n ? 'cam' : S.tab; tabs(); renderList(); counts();
@@ -186,19 +211,19 @@ function lookLabel(p) {
 function renderList() {
   const el = $('list');
   if (!S.premises.length) {
-    el.innerHTML = `<p class="empty">${S.crash ? 'No businesses found within 100 m.' : 'Results will show here.'}</p>`;
+    el.innerHTML = `<p class="empty">${S.crash ? 'No businesses found within 100 m of this crash.' : 'Nothing here yet — cameras and businesses will appear as we find them.'}</p>`;
     return;
   }
   if (S.tab === 'cam') {
     const list = cams();
     if (!list.length) {
-      el.innerHTML = `<p class="empty">${S.running ? 'Cameras will appear here as they are found.' : 'No clear cameras found.'}</p>`;
+      el.innerHTML = `<p class="empty">${S.running ? 'Cameras will appear here as they are found.' : 'No clear cameras found. Check <b>All nearby businesses</b> for places to contact anyway.'}</p>`;
       return;
     }
     el.innerHTML = list.map(p => {
       const r = S.results[p.id];
       return `<div class="row${S.sel === p.id ? ' on' : ''}" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.name)}, open letter">
-        <button class="thumb" data-zoom="${esc(p.id)}" aria-label="Enlarge street photo of ${esc(p.name)}"><img src="${esc(evidenceSrc(r.evidence_url))}" alt="Street view of ${esc(p.name)} showing the camera"></button>
+        <button class="thumb" data-zoom="${esc(p.id)}" title="See the photo bigger" aria-label="Enlarge street photo of ${esc(p.name)}"><img src="${esc(evidenceSrc(r.evidence_url))}" alt="Street view of ${esc(p.name)} showing the camera"></button>
         <div><h3>${esc(p.name)}</h3><p>${esc(p.address?.full || '')}</p>
         <p class="where"><span class="tag cam">Camera:</span> ${esc(r.where || 'seen on the front')}</p>
         ${S.approved.has(p.id) ? '<span class="tag ok">Letter approved</span>' : ''}</div></div>`;
@@ -247,15 +272,17 @@ function renderLetter() {
   if (!p || !S.results[p.id]?.camera_visible) { el.hidden = true; return; }
   el.hidden = false;
   const ok = S.approved.has(p.id);
-  const left = cams().filter(c => !S.approved.has(c.id)).length;
+  const list = cams();
+  const left = list.filter(c => !S.approved.has(c.id)).length;
   el.innerHTML = `<h2>Letter to ${esc(p.name)}</h2>
+    <p class="prog">Letter ${list.findIndex(c => c.id === p.id) + 1} of ${list.length} — read it, change anything in the box, then press Approve.</p>
     <label class="sr" for="lettertext">Letter text, you can edit it</label>
     <textarea id="lettertext">${esc(letterText(p))}</textarea>
     <div class="acts">
       <button class="go" id="approve" ${ok ? 'disabled' : ''}>${ok ? 'Letter approved' : 'Approve letter'}</button>
-      <button id="approveall" ${left ? '' : 'disabled'}>${left ? `Approve all ${cams().length}` : `All ${cams().length} approved`}</button>
+      <button id="approveall" ${left ? '' : 'disabled'}>${left ? `Approve all ${list.length}` : `All ${list.length} approved`}</button>
     </div>
-    <p class="note">Nothing is posted from this demo.</p>`;
+    <p class="note">Nothing is sent from here — approving marks the letter ready to mail.</p>`;
 }
 function select(id, fromMap) {
   const prev = S.sel; S.sel = id;
@@ -270,6 +297,9 @@ function select(id, fromMap) {
   renderList(); renderLetter();
   const row = document.querySelector(`.row[data-id="${CSS.escape(id)}"]`);
   if (row && fromMap) row.scrollIntoView({ block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' });
+  if (S.results[id]?.camera_visible && matchMedia('(max-width:860px)').matches) {
+    $('letter').scrollIntoView({ block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' });
+  }
 }
 
 /* ---------- zoom dialog ---------- */
@@ -307,6 +337,10 @@ $('letter').addEventListener('click', e => {
   else if (e.target.id === 'approveall') { cams().forEach(c => S.approved.add(c.id)); }
   else return;
   renderList(); renderLetter();
+  const left = cams().filter(c => !S.approved.has(c.id)).length;
+  status(left
+    ? `Letter approved — ${left} ${left === 1 ? 'letter still needs' : 'letters still need'} a look. Pick the next camera in the list.`
+    : 'All letters approved — that is everything. Nothing is sent from here.', { done: !left });
 });
 $('zoom').addEventListener('click', e => { if (e.target === $('zoom')) $('zoom').close(); });
 
@@ -328,7 +362,7 @@ function begin(crash, premises) {
   S.crash = crash;
   S.premises = premises; S.byId = Object.fromEntries(premises.map(p => [p.id, p]));
   drawCrash();
-  map.flyTo([crash.lat, crash.lng], 18, { duration: REDUCED ? 0 : 1.2 });
+  flyToCrash();
   drawPins(); counts();
   $('legend').hidden = false;
 }
@@ -345,13 +379,21 @@ async function run(q) {
     const g = await getJSON('/api/geocode?q=' + encodeURIComponent(q));
     crash = { lat: +g.lat, lng: +g.lng, label: g.label || q };
     S.crash = crash; drawCrash();
-    map.flyTo([crash.lat, crash.lng], 18, { duration: REDUCED ? 0 : 1.2 });
-    status('Finding businesses within 100 m…', { busy: true });
+    flyToCrash();
+    status('Finding shops and homes near the crash…', { busy: true });
     const b = await getJSON(`/api/businesses?lat=${crash.lat}&lng=${crash.lng}&radius=${RADIUS}`);
     premises = b.premises || [];
+    if (b.enriched === false) refreshContacts(crash);
   } catch (err) {
-    console.warn('Backend not reachable, showing practice run', err);
-    return runDemo(q, true);
+    if (!/^HTTP /.test(err.message)) {
+      console.warn('Backend not reachable, showing practice run', err);
+      return runDemo(q, true);
+    }
+    console.warn('Lookup failed', err);
+    S.running = false;
+    status(`We could not find <b>${esc(q)}</b> on the map. Check the spelling, or paste coordinates like <code>29.7966, -95.3985</code>.`);
+    $('go').disabled = false; $('go').textContent = 'Find footage';
+    return;
   }
   begin(crash, premises);
   S.tab = 'biz'; tabs(); renderList();
@@ -366,6 +408,12 @@ async function run(q) {
     });
   } catch (err) {
     console.warn('Scan stopped', err);
+    if (!S.done && !Object.keys(S.results).length) {
+      S.running = false;
+      status('The camera check lost its connection before it found anything. Press <b>Find footage</b> to try again.');
+      $('go').disabled = false; $('go').textContent = 'Find footage';
+      return;
+    }
   }
   if (!S.done) finish(S.cameras);
 }
@@ -464,6 +512,16 @@ async function loadPresets() {
 }
 
 /* ---------- boot ---------- */
+/* Data hook for self-contained add-on lanes (export.js, print.js). */
+window.__witness = {
+  crash: () => S.crash,
+  premises: () => S.premises,
+  results: () => S.results,
+  approved: () => S.approved,
+  cameras: cams,
+  byId: () => S.byId,
+  letterText
+};
 renderList(); counts(); loadPresets();
 if (FORCE_DEMO) status('Practice run is on. Press <b>Find footage</b> to watch it.');
 if (params.has('autorun')) $('f').requestSubmit();
