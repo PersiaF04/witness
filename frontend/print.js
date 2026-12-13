@@ -77,15 +77,10 @@ function buildPrintView(list, info) {
   }
   const w = window.__witness;
   const res = w.results();
-  // app.js only stores approval, not textarea edits — but the selected letter's
-  // edits still live in #lettertext, so pick those up for the letter on screen.
-  // .row.on only exists on the Cameras tab; on the business list fall back to
-  // matching the letter heading ("Letter to <name>") to the premise being printed.
-  const editedId = document.querySelector('.row.on')?.dataset.id
-    || (() => {
-      const m = (document.querySelector('#letter h2')?.textContent || '').match(/^Letter to (.*)$/);
-      return m ? list.find(p => p.name === m[1])?.id : undefined;
-    })();
+  // app.js only stores approval, not textarea edits — but the open letter's edits
+  // still live in #lettertext. __witness.sel() names the premise that textarea
+  // belongs to, on either tab; .row.on is kept as a fallback for older app.js.
+  const editedId = (w.sel && w.sel()) || document.querySelector('.row.on')?.dataset.id;
   const ta = document.getElementById('lettertext');
   const letterOpen = !document.getElementById('letter')?.hidden;
   pv.innerHTML = list.map(p => {
