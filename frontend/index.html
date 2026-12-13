@@ -12,7 +12,10 @@
 </head>
 <body>
 <header>
-  <h1>Witness</h1>
+  <div class="brand">
+    <h1>Witness</h1>
+    <p class="tagline">Type where the crash happened — we find every camera that might have filmed it.</p>
+  </div>
   <form class="q" id="f">
     <label class="sr" for="addr">Crash address or coordinates</label>
     <input id="addr" name="addr" placeholder="Crash address or coordinates" value="30.2496, -97.7494" autocomplete="off">
@@ -31,9 +34,8 @@
     </div>
   </section>
   <aside>
-    <div class="tabs" role="tablist">
-      <button role="tab" id="tab-cam" aria-selected="true" aria-controls="list" data-t="cam">Cameras <span id="ncam">0</span></button>
-      <button role="tab" id="tab-biz" aria-selected="false" aria-controls="list" data-t="biz">All nearby businesses <span id="nbiz">0</span></button>
+    <div class="tabs" role="group" aria-label="Other places and actions">
+      <button type="button" id="biztoggle" aria-expanded="false">Other places nearby (0) <span class="chev" aria-hidden="true">▾</span></button>
     </div>
     <div class="list" id="list" role="tabpanel"></div>
     <div class="letter" id="letter" hidden></div>
