@@ -197,8 +197,18 @@ def merge(p: dict, found: dict | None, seen_urls: set[str] | None = None) -> dic
     return p
 
 
+try:
+    from backend.sitescrape import scrape_contacts
+except ImportError:  # tests import this module with backend/ on sys.path
+    from sitescrape import scrape_contacts
+
+
 async def enrich(premises: list[dict], crash: dict, limit: int = 15) -> list[dict]:
-    targets = [p for p in premises if needs_lookup(p)][:limit]
+    # Fast first: read the business's own site, then web-search what is still missing.
+    await scrape_contacts(premises)
+    targets = [p for p in premises if needs_lookup(p) and not (p.get("phone") and p.get("website"))]
+    targets = targets[:limit]
+    no_site = {id(p) for p in targets if not p.get("website")}
     sem = asyncio.Semaphore(CONCURRENCY)
 
     async def one(p: dict):
@@ -210,4 +220,5 @@ async def enrich(premises: list[dict], crash: dict, limit: int = 15) -> list[dic
             merge(p, found, seen)
 
     await asyncio.gather(*(one(p) for p in targets))
+    await scrape_contacts([p for p in targets if id(p) in no_site and p.get("website")])
     return premises
