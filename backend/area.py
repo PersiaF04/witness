@@ -60,16 +60,24 @@ def _charge(usd: float) -> None:
     _write(_path(SPEND_FILE), {"usd": round(spent() + float(usd or 0), 4)})
 
 
+_reserved = 0.0  # held for paid calls still in flight, so overlapping calls can't pass the cap together
+
+
 async def _get(client: httpx.AsyncClient, path: str, params, idem: str, cap: float) -> dict | None:
     """One paid GET, refused before sending if it could push spend past the cap."""
-    if spent() + cap > SPEND_CAP_USD:
+    global _reserved
+    if spent() + _reserved + cap > SPEND_CAP_USD:
         return None
-    r = await client.get(BASE + path, params=params, headers={"Idempotency-Key": idem})
-    if r.status_code != 200:
-        return None
-    body = r.json()
-    _charge((body.get("billing") or {}).get("charged_usd", 0))
-    return body
+    _reserved += cap  # no await between the check and the hold
+    try:
+        r = await client.get(BASE + path, params=params, headers={"Idempotency-Key": idem})
+        if r.status_code != 200:
+            return None
+        body = r.json()
+        _charge((body.get("billing") or {}).get("charged_usd", 0))
+        return body
+    finally:
+        _reserved -= cap
 
 
 async def fetch_raw(lat: float, lng: float, client: httpx.AsyncClient | None = None) -> dict:
@@ -214,7 +222,8 @@ def _transit(r: dict) -> dict | None:
 
 def _sales(raw: dict) -> dict | None:
     items = ((raw.get("sales") or {}).get("items")) or []
-    rows = [i for i in items if isinstance(i, dict) and i.get("sale_date")]
+    since = (dt.date.today() - dt.timedelta(days=365)).isoformat()  # cached rows age out too
+    rows = [i for i in items if isinstance(i, dict) and str(i.get("sale_date") or "") >= since]
     if not rows:
         return None
     i = rows[0]

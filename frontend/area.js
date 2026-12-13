@@ -42,6 +42,7 @@
   window.fetch = function (input, init) {
     try {
       const url = typeof input === 'string' ? input : input.url;
+      if (/\/api\/businesses(\?|$)/.test(url) && card) { seq++; card.hidden = true; } // new search: drop the old area
       if (/\/api\/scan(\?|$)/.test(url) && init && typeof init.body === 'string') {
         const b = JSON.parse(init.body);
         if (b && b.lat != null && b.lng != null) load(b.lat, b.lng);

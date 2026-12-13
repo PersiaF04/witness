@@ -21,7 +21,7 @@ LOOKUP = {"data": {"results": {
     "zoning_districts": {"district": {"class": "commercial", "class_label": "Commercial"}},
     "places": {"total": 97, "categories": [{"category": "shopping", "places": 33}]},
 }}, "billing": {"charged_usd": 0.022}}
-SALES = {"data": {"items": [{"address": "1401 S CONGRESS AVE", "sale_date": "2026-05-02"}]},
+SALES = {"data": {"items": [{"address": "1401 S CONGRESS AVE", "sale_date": "2026-05-02"}]},  # keep within a year
          "billing": {"charged_usd": 0.001}}
 
 
@@ -92,3 +92,26 @@ def test_spend_cap_stops_live_calls(monkeypatch):
     asyncio.run(area.area(5.0, 6.0, _client(_handler(calls))))
     paid = [c for c in calls if not c.url.path.endswith("/search")]
     assert not paid
+
+
+def test_old_cached_sales_age_out():
+    raw = {"sales": {"items": [{"address": "OLD", "sale_date": "2020-01-01"}]}}
+    assert area.bullets(raw) == []
+
+
+def test_in_flight_calls_count_against_the_cap(monkeypatch):
+    monkeypatch.setattr(area, "SPEND_CAP_USD", 0.15)
+    calls = []
+
+    sync = _handler(calls)
+
+    async def slow(req):  # hold each response open so the two lookups overlap
+        await asyncio.sleep(0.05)
+        return sync(req)
+
+    async def two():
+        c = _client(slow)
+        return await asyncio.gather(area.fetch_raw(7.0, 8.0, c), area.fetch_raw(9.0, 10.0, c))
+
+    asyncio.run(two())
+    assert len([c for c in calls if c.url.path.endswith("/lookup")]) == 1
