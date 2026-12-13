@@ -50,6 +50,8 @@ POST /api/scan  body {"lat":..,"lng":..,"premises":[<premise objects from above>
    (no browser); a camera found there emits "source":"mapillary", "captured_at" (ms) and "street_view_url" = the
    Mapillary viewer link. No Google pano -> AutoCua walks the Mapillary viewer; neither -> no_imagery.
    Optional "final": true -> 6 nearest named/addressed premises, 3 at once; >90 s per premises -> "Took too long, skipped".
+   AutoCua gets 55 s of that: past it, its premises is judged by the vision check alone (like a drift onto a
+   user photo), and a finished walk waits at most 10 s more for the Mapillary check.
 POST /api/warmup -> {"ok":true}  (opens Maps once, clears the consent page)
 GET /api/geocode also takes "lat lng", degrees with N/S/E/W, DMS and Google Maps URLs; out of range -> 400.
 
