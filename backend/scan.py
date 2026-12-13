@@ -43,6 +43,11 @@ Say camera_visible true only if a security camera (dome, bullet, doorbell camera
 
 
 BASE_PORT = 9300  # each concurrent run gets its own headless Chrome on BASE_PORT + slot
+# AutoCua's share of PREMISE_TIMEOUT_S: past this its premises is judged by the vision check
+# alone, leaving time for the screenshot and the check, so a slow walk still yields a result.
+AGENT_BUDGET_S = 55.0
+MLY_GRACE_S = 10.0  # how long a finished walk waits for the Mapillary vision check
+RUNNING_AGENTS: dict[int, asyncio.Future] = {}  # agents still running past their budget, by port
 
 
 def _run_autocua(task: str, port: int | None = None) -> dict:
@@ -192,8 +197,17 @@ async def scan_one(premise: dict, pano: dict | None, port: int | None = None,
     stop = asyncio.Event()
     live = (asyncio.create_task(stream_frames(port, premise["id"], queue, stop, url))
             if port and queue is not None else None)
+    agent = asyncio.ensure_future(asyncio.to_thread(_run_autocua, task, port))
     try:
-        verdict = _parse(await asyncio.to_thread(_run_autocua, task, port))
+        done, _ = await asyncio.wait({agent}, timeout=AGENT_BUDGET_S)
+        if done:
+            verdict = _parse(agent.result())
+        else:  # keep the walk moving: judge our own view; the slot waits for the agent to end
+            print(f"[witness] AutoCua ran past {AGENT_BUDGET_S:.0f}s at {premise['id']}; "
+                  "using the vision check alone", flush=True)
+            if port:
+                RUNNING_AGENTS[port] = agent
+            verdict = {"url": None, "timed_out": True}
     finally:
         stop.set()
         if live:
@@ -203,14 +217,15 @@ async def scan_one(premise: dict, pano: dict | None, port: int | None = None,
                 live.cancel()
     # AutoCua drifted onto a user photo (shop interior): its verdict is about the wrong image.
     # Re-shoot our own pano and let the vision check alone decide.
-    drifted = is_user_photo_url(verdict.get("url"))
-    if drifted:
+    drifted = is_user_photo_url(verdict.get("url")) or bool(verdict.get("timed_out"))
+    if drifted and not verdict.get("timed_out"):
         print(f"[witness] AutoCua left the panorama for a user photo at {premise['id']}; "
               "using the vision check on our pano only", flush=True)
     urls = [url] if drifted else screenshot_urls(verdict.get("url"), url)
     stem = f"{re.sub(r'[^a-zA-Z0-9-]', '_', str(premise['id']))}-{int(time.time())}"
     evidence, zoom = EVIDENCE_DIR / f"{stem}.png", EVIDENCE_DIR / f"{stem}-zoom.png"
-    shot = await _screenshot(urls, evidence)
+    # a Mapillary viewer is never a Google Street View page: go straight to the agent's frame
+    shot = pano.get("source") != "mapillary" and await _screenshot(urls, evidence)
     if not shot:  # headless WebGL stayed black: the agent's own view is the next best evidence
         shot = save_agent_frame(premise["id"], evidence)
     else:
@@ -256,8 +271,14 @@ async def scan_with_mapillary(p: dict, pano: dict, views: list[dict], port: int 
     a camera found by either counts, with evidence from that source."""
     if not views:
         return await scan_one(p, pano, port, queue)
-    walk, mly = await asyncio.gather(scan_one(p, pano, port, queue), asyncio.to_thread(mapillary.check_views, p, views),
-                                     return_exceptions=True)
+    mly_task = asyncio.ensure_future(asyncio.to_thread(mapillary.check_views, p, views))
+    try:
+        walk = await scan_one(p, pano, port, queue)
+    except Exception as e:  # noqa: BLE001 - same as gather(return_exceptions=True)
+        walk = e
+    # the walk is back: give the Mapillary check a short grace, not the rest of the budget
+    done, _ = await asyncio.wait({mly_task}, timeout=MLY_GRACE_S)
+    mly = (mly_task.exception() or mly_task.result()) if done else None
     if isinstance(walk, dict) and walk.get("camera_visible") and pano.get("source") != "mapillary":
         return walk
     if isinstance(mly, dict):
@@ -320,6 +341,12 @@ async def scan(crash: dict, premises: list[dict], limit: int = 8, parallel: int 
         try:
             await _walk(i, p, BASE_PORT + slot)
         finally:
+            late = RUNNING_AGENTS.pop(BASE_PORT + slot, None)
+            if late is not None:  # never start a second agent on a Chrome port still in use
+                try:
+                    await asyncio.wait_for(asyncio.shield(late), 60)
+                except BaseException:
+                    pass
             slots.put_nowait(slot)
 
     tasks = [asyncio.create_task(worker(i, p)) for i, p in enumerate(todo)]
