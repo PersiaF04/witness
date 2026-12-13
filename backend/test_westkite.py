@@ -123,7 +123,7 @@ class WestKiteTest(unittest.TestCase):
         W.apply(p, W.parse(body()))
         self.assertEqual(p["owner_of_record"], {"name": "1401 S CONGRESS LLC", "type": "llc",
                                                 "mailing_address": None})
-        self.assertEqual(p["property"], {"type": "Retail", "sqft": 1099})
+        self.assertEqual(p["property"], {"id": "property:1", "type": "Retail", "sqft": 1099})
         self.assertEqual((p["address"], p["phone"]), ({"full": "x"}, "1"))
 
 

@@ -13,10 +13,18 @@ GET /api/businesses?lat=&lng=&radius=100   (List 1)
        "mailing_address":"803 W ELIZABETH ST, AUSTIN, TX 78704",
        "registered_agent":{"name":"..","address":"..|null"},        (companies only, state registry)
        "officers":[{"name":"..","title":"Manager"}]},                (names and titles only)
-    "property":{"type":"Retail","sqft":1099},
+    "property":{"id":"property:<uuid>","type":"Retail","sqft":1099},
+    "aerial_url":"/api/aerial/property:<uuid>",          (free public aerial JPEG, parcel outlined)
+    "camera_hint":{"text":"Low voltage - CCTV install","date":"2021-03-01"},   (security/alarm/camera permit;
+       a hint only: it never sets camera_visible)
     "westkite_occupants":["Sabah Shoes LLC","Imogene and Willie"]}]}   (business names registered at the parcel)
+   "parcels":[{"property_id":"..","owner_name":"..","address":"..","outline":<GeoJSON Polygon>}]  (top level)
+   Parcels within the radius that no premises sits on are added as "kind":"parcel" premises
+   (address and owner_of_record from the county roll), so homes missing from OSM are covered.
+   GET /api/aerial/<property_id> -> image/jpeg (404 when no public aerial).
    West Kite (WESTKITE_API_KEY) only adds these fields; it never overwrites address or phone. Only
-   /v1/properties and /v1/owners/{name}/officers are called, never /v1/research or /v1/contacts.
+   /v1/properties, /v1/owners/{name}/officers, /v1/find (properties, permits) and the free
+   /v1/properties/{id}/image are called, never /v1/research or /v1/contacts.
    The letter is addressed to the business and cc's the owner of record (c/o registered agent for companies).
 
 POST /api/scan  body {"lat":..,"lng":..,"premises":[<premise objects from above>], "limit":8}   (List 2)

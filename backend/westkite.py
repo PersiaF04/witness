@@ -62,7 +62,8 @@ def parse(body: dict) -> dict | None:
     seen, occupants = set(), []
     for o in ((data.get("tenancy") or {}).get("occupants") or []):
         name = str(o.get("name") or "").strip()
-        if not name or o.get("current") is False or str(o.get("kind")).lower() == "person":
+        if (not name or o.get("current") is False or str(o.get("kind")).lower() == "person"
+                or re.search(r"\blisting \d", name, re.I)):  # short-let listings are not businesses
             continue
         if owner_type == "individual" and _looks_private(name):
             continue
@@ -155,8 +156,12 @@ def apply(p: dict, rec: dict | None) -> dict:
         for k in ("registered_agent", "officers"):
             if rec.get(k):
                 p["owner_of_record"][k] = rec[k]
-    p["property"] = {"type": rec.get("property_type"), "sqft": rec.get("building_sqft")}
-    p["westkite_occupants"] = rec.get("occupants") or []
+    p["property"] = {"id": rec.get("property_id"), "type": rec.get("property_type"),
+                     "sqft": rec.get("building_sqft")}
+    own = str(p.get("name") or "").strip().lower()
+    p["westkite_occupants"] = [n for n in rec.get("occupants") or [] if n.lower() != own]
+    if rec.get("property_id"):
+        p["aerial_url"] = f"/api/aerial/{rec['property_id']}"
     srcs = p.setdefault("sources", [])
     if "westkite" not in srcs:
         srcs.append("westkite")
