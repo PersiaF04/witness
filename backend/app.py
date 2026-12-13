@@ -37,8 +37,13 @@ async def geocode(q: str):
 
 
 @app.get("/api/businesses")
-async def businesses(lat: float, lng: float, radius: int = 100):
-    return await _places().businesses(lat, lng, radius)
+async def businesses(lat: float, lng: float, radius: int = 100, enrich: bool = True):
+    found = await _places().businesses(lat, lng, radius)
+    if enrich:
+        from backend.enrich import enrich as fill_contacts
+
+        found["premises"] = await fill_contacts(found["premises"], {"lat": lat, "lng": lng})
+    return found
 
 
 @app.post("/api/scan")

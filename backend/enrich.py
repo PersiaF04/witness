@@ -164,7 +164,7 @@ def merge(p: dict, found: dict | None, seen_urls: set[str] | None = None) -> dic
 
     def put(field: str, current, setter):
         nonlocal accepted, conflict
-        new = _clean(field, found.get(field if field != "address_full" else "address_full"))
+        new = _clean(field, found.get(field))
         if new is None:
             return
         if current:
@@ -183,8 +183,9 @@ def merge(p: dict, found: dict | None, seen_urls: set[str] | None = None) -> dic
     if full and not addr.get("full"):
         addr["full"] = full
         accepted = True
-    if full and addr.get("zip") and not addr.get("full", "").endswith(addr["zip"]) and addr["zip"] not in full:
-        conflict = True
+    # Keep the mailable full address in step with a newly filled ZIP.
+    if addr.get("zip") and addr.get("full") and addr["zip"] not in addr["full"]:
+        addr["full"] = f'{addr["full"].rstrip(", ")} {addr["zip"]}'
 
     if accepted:
         srcs = p.setdefault("sources", [])
