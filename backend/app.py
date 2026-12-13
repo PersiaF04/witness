@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend import cache
@@ -46,10 +46,12 @@ async def geocode(q: str):
 
 
 async def _enrich_and_cache(found: dict, lat: float, lng: float, radius: int) -> dict:
+    from backend import westkite_area
     from backend.enrich import enrich as fill_contacts
 
-    out = {**found, "premises": await fill_contacts(found["premises"], {"lat": lat, "lng": lng}),
-           "enriched": True}
+    premises = await fill_contacts(found["premises"], {"lat": lat, "lng": lng})
+    parcels = await westkite_area.area(premises, lat, lng, radius)  # adds parcels OSM missed
+    out = {**found, "premises": premises, "parcels": parcels, "enriched": True}
     cache.put_businesses(lat, lng, radius, out, enriched=True)
     return out
 
@@ -80,6 +82,16 @@ async def businesses(lat: float, lng: float, radius: int = 100, enrich: bool = T
         return plain
     except Exception:
         return plain
+
+
+@app.get("/api/aerial/{property_id}")
+async def aerial(property_id: str):
+    from backend import westkite_area
+
+    jpeg = await westkite_area.aerial(property_id)
+    if not jpeg:
+        raise HTTPException(404, "No aerial photo for this parcel")
+    return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
 
 
 @app.post("/api/scan")
