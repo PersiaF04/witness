@@ -7,8 +7,10 @@
 @page { margin: 20mm; }
 
 @media print {
-  body > * { display: none !important; }
-  body > #printview { display: block !important; }
+  /* Only hide the app when the letters view was actually built (body.printing),
+     so a plain browser Print of the app is not a blank page. */
+  body.printing > * { display: none !important; }
+  body.printing > #printview { display: block !important; }
 
   #printview { color: #000; background: #fff; }
 
