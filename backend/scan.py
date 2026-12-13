@@ -15,9 +15,11 @@ from pathlib import Path
 try:
     from .evidence import mark_camera, vision_check
     from .panos import find_pano, is_user_photo_url
+    from . import mapillary
 except ImportError:  # run as a script from backend/
     from evidence import mark_camera, vision_check
     from panos import find_pano, is_user_photo_url
+    import mapillary
 
 EVIDENCE_DIR = Path(__file__).resolve().parent.parent / "evidence"
 EVIDENCE_DIR.mkdir(exist_ok=True)
@@ -137,6 +139,9 @@ async def scan_one(premise: dict, pano: dict | None) -> dict:
     url, heading = pano["url"], pano["heading"]
     task = TASK.format(url=url, name=premise.get("name") or "the building",
                        address=(premise.get("address") or {}).get("full", ""))
+    if pano.get("source") == "mapillary":
+        task = task.replace("Google's own outdoor Street View", "Mapillary street-level imagery") + (
+            "\nNote: This is street-level imagery of the building; pan/zoom only.")
     verdict = _parse(await asyncio.to_thread(_run_autocua, task))
     # AutoCua drifted onto a user photo (shop interior): its verdict is about the wrong image.
     # Re-shoot our own pano and let the vision check alone decide.
@@ -174,6 +179,31 @@ async def scan_one(premise: dict, pano: dict | None) -> dict:
 PREMISE_TIMEOUT_S = 90
 
 
+async def mapillary_hook(p: dict, pano: dict | None) -> tuple[dict | None, list[dict]]:
+    """Mapillary views of the premises; when Google has no outdoor pano (or no key), AutoCua
+    walks the best Mapillary view instead."""
+    views = await asyncio.to_thread(mapillary.find_views, p["lat"], p["lng"])
+    if views and (not pano or pano.get("fallback")):
+        pano = mapillary.viewer_pano(views[0])
+    return pano, views
+
+
+async def scan_with_mapillary(p: dict, pano: dict, views: list[dict]) -> dict:
+    """AutoCua's walk and the browser-free Mapillary vision check run side by side;
+    a camera found by either counts, with evidence from that source."""
+    if not views:
+        return await scan_one(p, pano)
+    walk, mly = await asyncio.gather(scan_one(p, pano), asyncio.to_thread(mapillary.check_views, p, views),
+                                     return_exceptions=True)
+    if isinstance(walk, dict) and walk.get("camera_visible") and pano.get("source") != "mapillary":
+        return walk
+    if isinstance(mly, dict):
+        return mly
+    if isinstance(walk, BaseException):
+        raise walk
+    return walk
+
+
 async def warmup() -> bool:
     """Open headless Chrome on Google Maps once and press "Reject all" if the consent page shows."""
     from playwright.async_api import async_playwright
@@ -202,6 +232,7 @@ async def scan(crash: dict, premises: list[dict], limit: int = 8, parallel: int 
     async def worker(i: int, p: dict):
         async with sem:
             pano = await asyncio.to_thread(find_pano, p["lat"], p["lng"])
+            pano, views = await mapillary_hook(p, pano)
             if not pano:
                 await queue.put(no_imagery_result(p))
                 return
@@ -209,7 +240,8 @@ async def scan(crash: dict, premises: list[dict], limit: int = 8, parallel: int 
                              "lng": pano["lng"], "heading": round(pano["heading"]), "index": i + 1,
                              "total": len(todo), "name": p.get("name"), "step": "Opening Street View"})
             try:
-                await queue.put(await asyncio.wait_for(scan_one(p, pano), PREMISE_TIMEOUT_S))
+                await queue.put(await asyncio.wait_for(scan_with_mapillary(p, pano, views),
+                                                       PREMISE_TIMEOUT_S))
             except asyncio.TimeoutError:  # the walk always moves on
                 await queue.put({"type": "result", "premise_id": p["id"], "camera_visible": False,
                                  "where": "Took too long, skipped", "confidence": 0.0,

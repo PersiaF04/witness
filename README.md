@@ -31,6 +31,7 @@ Open http://127.0.0.1:8787, type a crash address or `lat, lng`, press
 ### Before the final
 
 - Start the server, then run `curl -X POST http://127.0.0.1:8787/api/warmup` once: it opens headless Chrome on Google Maps and clears the consent page, so the first live run doesn't stall on a cold browser.
+- Put `MAPILLARY_TOKEN=` (free client token from mapillary.com/dashboard/developers, no billing) in `.env`: List 2 then also checks Mapillary street photos facing each premises, and still works with no Google Maps key.
 - Paste the coordinate as given: `30.2496, -97.7494`, `30.2496° N, 97.7494° W`, DMS (`30°14'58.6"N 97°44'57.8"W`) or a Google Maps link all work.
 - A coordinate that isn't one of the five samples runs in final mode: the 6 nearest named or addressed premises, 3 at once, and any premises taking over 90 s is skipped so the walk always finishes.
 
