@@ -14,12 +14,12 @@ from pathlib import Path
 
 try:
     from .evidence import mark_camera, vision_check
-    from .liveview import stream_frames
+    from .liveview import LAST_FRAMES, stream_frames
     from .panos import find_pano, is_user_photo_url
     from . import mapillary
 except ImportError:  # run as a script from backend/
     from evidence import mark_camera, vision_check
-    from liveview import stream_frames
+    from liveview import LAST_FRAMES, stream_frames
     from panos import find_pano, is_user_photo_url
     import mapillary
 
@@ -100,15 +100,54 @@ async def _shoot(page, url: str, path: Path) -> bool:
     await page.add_style_tag(content="#omnibox-container,#titlecard,[role=tooltip]"
                              "{visibility:hidden!important}")
     await page.wait_for_timeout(800)
-    await page.screenshot(path=str(path))
+    # The WebGL canvas can paint late: poll until the frame is not blank (up to ~8 s).
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + BLANK_WAIT_S
+    while True:
+        await page.screenshot(path=str(path))
+        lum = luminance(path)
+        if not is_blank(lum):
+            return True
+        if loop.time() >= deadline:
+            print(f"[witness] blank frame (luminance {lum:.0f}), no Street View imagery at {url}", flush=True)
+            return False
+        await page.wait_for_timeout(1000)
+
+
+BLANK_WAIT_S = 8
+# Headless Chrome has no GPU: SwiftShader gives Street View's WebGL canvas something to draw on.
+CHROME_ARGS = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
+               "--ignore-gpu-blocklist"]
+
+
+def luminance(path: Path) -> float:
     from PIL import Image, ImageStat
 
     with Image.open(path) as im:
-        lum = ImageStat.Stat(im.convert("L")).mean[0]
-        if lum < 25 or lum > 245:
-            print(f"[witness] blank frame (luminance {lum:.0f}), no Street View imagery at {url}", flush=True)
+        return ImageStat.Stat(im.convert("L")).mean[0]
+
+
+def is_blank(lum: float) -> bool:
+    return lum < 25 or lum > 245
+
+
+def save_agent_frame(premise_id, path: Path) -> bool:
+    """Fallback evidence: the last frame the live view caught from AutoCua's own browser."""
+    raw = LAST_FRAMES.pop(premise_id, None)
+    if not raw:
+        return False
+    try:
+        import io
+        from PIL import Image
+
+        Image.open(io.BytesIO(raw)).convert("RGB").save(path)
+        if is_blank(luminance(path)):
             return False
-    return True
+        print(f"[witness] using AutoCua's last live frame as evidence for {premise_id}", flush=True)
+        return True
+    except Exception as e:
+        print(f"[witness] agent frame fallback failed: {type(e).__name__}: {e}", flush=True)
+        return False
 
 
 async def _screenshot(urls: list[str], path: Path) -> bool:
@@ -117,7 +156,7 @@ async def _screenshot(urls: list[str], path: Path) -> bool:
         from playwright.async_api import async_playwright
 
         async with async_playwright() as p:
-            browser = await p.chromium.launch(channel="chrome", headless=True)
+            browser = await p.chromium.launch(channel="chrome", headless=True, args=CHROME_ARGS)
             try:
                 page = await browser.new_page(viewport={"width": 1280, "height": 800}, locale="en-GB")
                 for url in urls:
@@ -172,6 +211,10 @@ async def scan_one(premise: dict, pano: dict | None, port: int | None = None,
     stem = f"{re.sub(r'[^a-zA-Z0-9-]', '_', str(premise['id']))}-{int(time.time())}"
     evidence, zoom = EVIDENCE_DIR / f"{stem}.png", EVIDENCE_DIR / f"{stem}-zoom.png"
     shot = await _screenshot(urls, evidence)
+    if not shot:  # headless WebGL stayed black: the agent's own view is the next best evidence
+        shot = save_agent_frame(premise["id"], evidence)
+    else:
+        LAST_FRAMES.pop(premise["id"], None)
     seen = await asyncio.to_thread(vision_check, evidence) if shot else {"camera_visible": False,
                                                                         "confidence": 0.0, "box": None}
     zoomed = bool(shot and seen["camera_visible"] and seen["box"]
