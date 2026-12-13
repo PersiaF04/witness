@@ -54,7 +54,9 @@ class PanosTest(unittest.TestCase):
 
     def test_find_pano_none_without_key_or_imagery(self):
         with mock.patch.object(panos, "load_key", return_value=None):
-            self.assertIsNone(panos.find_pano(1.0, 2.0))
+            fb = panos.find_pano(1.0, 2.0)
+            self.assertTrue(fb["fallback"])
+            self.assertIn("viewpoint=1.000000,2.000000", fb["url"])
         with _client({"status": "ZERO_RESULTS"}, []) as c:
             self.assertIsNone(panos.find_pano(3.0, 4.0, client=c))
 

@@ -73,7 +73,7 @@ def find_pano(lat: float, lng: float, client: httpx.Client | None = None) -> dic
         return _cache[key]
     api_key = load_key()
     if not api_key:
-        return None
+        return fallback_view(lat, lng)
     params = {"location": f"{lat},{lng}", "radius": RADIUS_M, "source": "outdoor", "key": api_key}
     try:
         if client is None:
@@ -91,3 +91,11 @@ def find_pano(lat: float, lng: float, client: httpx.Client | None = None) -> dic
         pano["url"] = pano_url(pano["pano_id"], pano["heading"])
     _cache[key] = pano
     return pano
+
+
+def fallback_view(lat: float, lng: float) -> dict:
+    """No Maps key: let Google pick the nearest pano at the premises (may be a user photo;
+    scan.py's user-photo guard and the vision check still apply)."""
+    url = ("https://www.google.com/maps/@?api=1&map_action=pano"
+           f"&viewpoint={lat:.6f},{lng:.6f}&pitch=5&fov=70")
+    return {"pano_id": None, "lat": lat, "lng": lng, "heading": 0.0, "url": url, "fallback": True}
