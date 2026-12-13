@@ -42,8 +42,10 @@ def get_scan(lat: float, lng: float) -> list[dict] | None:
 
 def put_scan(lat: float, lng: float, events: list[dict]) -> None:
     """Only a completed scan (ends with a done event) is worth replaying."""
-    if not events or events[-1].get("type") != "done":
+    if not events or events[-1].get("type") != "done" or not events[0].get("total"):
         return
+    if any(str(e.get("where", "")).startswith("Could not check") for e in events):
+        return  # a failed check must be retried, not replayed as "no camera"
     p = _path(f"scan-{key(lat, lng, 0)}.jsonl")
     tmp = p.with_suffix(".tmp")
     tmp.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")

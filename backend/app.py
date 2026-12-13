@@ -86,6 +86,9 @@ async def scan(request: Request):
     limit = int(body.get("limit", 8))
 
     cached = None if body.get("fresh") and not body.get("replay") else cache.get_scan(crash["lat"], crash["lng"])
+    want = min(limit, len(premises)) if premises else None
+    if cached and want is not None and cached[0].get("total") != want:
+        cached = None  # different scope from the recorded walk: scan live
 
     async def events():
         if cached:
