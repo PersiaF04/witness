@@ -15,8 +15,11 @@ POST /api/scan  body {"lat":..,"lng":..,"premises":[<premise objects from above>
    {"type":"start","total":8}
    {"type":"walking","premise_id":"..","lat":..,"lng":..,"heading":135,"step":"Opening Street View"}
    {"type":"result","premise_id":"..","camera_visible":true,"where":"Dome camera above door","confidence":0.9,
-    "evidence_url":"/evidence/<file>.png"}
+    "evidence_url":"/evidence/<file>.png","evidence_zoom_url":"/evidence/<file>-zoom.png|null"}
    {"type":"done","cameras":4}
-   Rule: camera_visible is only true when confidence >= 0.7 and an evidence image exists.
+   Rule: camera_visible is only true when AutoCua AND a Claude vision check of the evidence
+   image both see a camera, confidence (the lower of the two) >= 0.7, and an evidence image exists.
+   When the vision check boxes the camera, evidence_url has a magenta (#d6127e) ring around it and
+   evidence_zoom_url is a 2x crop around the camera; otherwise evidence_zoom_url is null.
 
-GET /evidence/<file>.png  -> the screenshot that shows the camera.
+GET /evidence/<file>.png  -> the screenshot that shows the camera (ringed in magenta when found).
