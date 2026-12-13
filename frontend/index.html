@@ -27,10 +27,11 @@
   <section class="mapwrap">
     <div id="map" role="region" aria-label="Map around the crash"></div>
     <div class="aview" id="aview" hidden>
-      <div class="aview-head"><b>What the agent sees</b><span id="aviewname">…</span></div>
+      <div class="aview-head"><b>What the agent sees</b><span id="aviewname">…</span><button type="button" class="avclose" id="avclose" aria-label="Hide the live view">✕</button></div>
       <img id="aviewimg" alt="What the agent is looking at right now">
       <div class="aview-dots" id="aviewdots" hidden></div>
     </div>
+    <button type="button" class="avreplay" id="avreplay" hidden>Replay what the agent saw</button>
     <div class="legend" id="legend" hidden>
       <span><i class="dot mag"></i>Camera seen</span>
       <span><i class="dot brown"></i>Not checked yet</span>
