@@ -1,21 +1,72 @@
 [
- {"id": "hook", "kind": "rec", "src": "hook.webm", "from": 0.3, "min": 4.2, "caption": "",
-  "say": "Somewhere on this street, a camera saw the crash."},
- {"id": "problem", "kind": "kb", "src": ["street-a.png", "street-b.png"], "min": 9,
+ {
+  "id": "hook",
+  "kind": "rec",
+  "src": "hook.webm",
+  "from": 0.3,
+  "min": 4.2,
+  "caption": "",
+  "say": "Somewhere on this street, a camera saw the crash."
+ },
+ {
+  "id": "problem",
+  "kind": "kb",
+  "src": [
+   "street-a.png",
+   "street-b.png"
+  ],
+  "min": 9,
   "caption": "The video that proves fault sits on a shop's camera, and it's overwritten in days.",
-  "say": "That video proves who caused it. But it sits on a shop's camera, and it's overwritten in days. Today a paralegal hunts for it by hand, on Street View. Most of the time, it never gets found."},
- {"id": "map", "kind": "rec", "src": "app.webm", "from": "s3", "min": 8, "zoom": 1.0,
+  "say": "That video proves who caused it. But it sits on a shop's camera, and it's overwritten in days. Today a paralegal hunts for it by hand, on Street View. Most of the time, it never gets found."
+ },
+ {
+  "id": "map",
+  "kind": "rec",
+  "src": "app.webm",
+  "from": 11.5,
+  "min": 8,
+  "zoom": 1.0,
   "caption": "Type where the crash happened. Witness maps every business within 100 m.",
-  "say": "Witness starts with one thing: where the crash happened. It maps every business within a hundred metres."},
- {"id": "walk", "kind": "rec", "src": "app.webm", "from": "walk", "min": 11, "zoom": 1.25,
+  "say": "Witness starts with one thing: where the crash happened. It maps every business within a hundred metres."
+ },
+ {
+  "id": "walk",
+  "kind": "rec",
+  "src": "app.webm",
+  "from": 19.5,
+  "min": 11,
+  "zoom": 1.1,
   "caption": "An AI agent walks the street, building by building, looking for cameras.",
-  "say": "Then an AI agent walks the street, building by building, looking for cameras."},
- {"id": "photos", "kind": "kb", "src": ["street-c.png", "street-d.png"], "min": 7,
+  "say": "Then an AI agent walks the street, building by building, looking for cameras."
+ },
+ {
+  "id": "photos",
+  "kind": "kb",
+  "src": [
+   "street-c.png",
+   "street-d.png"
+  ],
+  "min": 7,
   "caption": "It looks at real street photos of every front: South Congress, Austin.",
-  "say": "It looks at real street photos, every door, every awning."},
- {"id": "found", "kind": "rec", "src": "app.webm", "from": "s5", "min": 14, "zoom": 1.0,
+  "say": "It looks at real street photos, every door, every awning."
+ },
+ {
+  "id": "found",
+  "kind": "rec",
+  "src": "app.webm",
+  "from": "s5",
+  "min": 14,
+  "zoom": 1.0,
   "caption": "Practice run: camera circled, preservation letter drafted. A person approves. No photo, no claim.",
-  "say": "When it spots a camera, it circles it, and drafts a letter asking the owner to keep the footage. A person reads it, and approves. No photo, no claim."},
- {"id": "end", "kind": "rec", "src": "end.webm", "from": 0.3, "min": 8, "caption": "",
-  "say": "Every crash has a witness. Witness finds it."}
+  "say": "When it spots a camera, it circles it, and drafts a letter asking the owner to keep the footage. A person reads it, and approves. No photo, no claim."
+ },
+ {
+  "id": "end",
+  "kind": "rec",
+  "src": "end.webm",
+  "from": 0.3,
+  "min": 8,
+  "caption": "",
+  "say": "Every crash has a witness. Witness finds it."
+ }
 ]
