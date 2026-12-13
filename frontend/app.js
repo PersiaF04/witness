@@ -26,6 +26,12 @@ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
 }).addTo(map);
 const layer = L.layerGroup().addTo(map);
 let pins = {}, agent = null, agentAnim = null;
+let resizeT;
+window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => map.invalidateSize(), 150); });
+function flyToCrash() {
+  map.flyTo([S.crash.lat, S.crash.lng], 18, { duration: REDUCED ? 0 : 1.2 });
+  setTimeout(() => map.invalidateSize(), REDUCED ? 60 : 1400);
+}
 
 const COLORS = { wait: '#a8551b', cam: '#d6127e', no: '#8a979d' };
 function pinStyle(state, on) {
@@ -87,6 +93,25 @@ function moveAgent(lat, lng) {
   agentAnim = requestAnimationFrame(step);
 }
 function hideAgent() { if (agent) { layer.removeLayer(agent); agent = null; } }
+
+/* If list 1 arrived before contact enrichment finished, top it up once in place. */
+function refreshContacts(crash) {
+  setTimeout(async () => {
+    try {
+      const b = await getJSON(`/api/businesses?lat=${crash.lat}&lng=${crash.lng}&radius=${RADIUS}`);
+      for (const np of b.premises || []) {
+        const p = S.byId[np.id];
+        if (!p) continue;
+        p.phone = np.phone || p.phone;
+        p.website = np.website || p.website;
+        p.email = np.email || p.email;
+        if (np.address?.full && !p.address?.full) p.address = np.address;
+        if (np.sources) p.sources = np.sources;
+      }
+      if (S.tab === 'biz') renderList();
+    } catch (e) { console.warn('Contact refresh failed', e); }
+  }, 20000);
+}
 
 /* ---------- status line ---------- */
 function status(html, opts = {}) {
@@ -337,7 +362,7 @@ function begin(crash, premises) {
   S.crash = crash;
   S.premises = premises; S.byId = Object.fromEntries(premises.map(p => [p.id, p]));
   drawCrash();
-  map.flyTo([crash.lat, crash.lng], 18, { duration: REDUCED ? 0 : 1.2 });
+  flyToCrash();
   drawPins(); counts();
   $('legend').hidden = false;
 }
@@ -354,10 +379,11 @@ async function run(q) {
     const g = await getJSON('/api/geocode?q=' + encodeURIComponent(q));
     crash = { lat: +g.lat, lng: +g.lng, label: g.label || q };
     S.crash = crash; drawCrash();
-    map.flyTo([crash.lat, crash.lng], 18, { duration: REDUCED ? 0 : 1.2 });
-    status('Finding businesses within 100 m…', { busy: true });
+    flyToCrash();
+    status('Finding shops and homes near the crash…', { busy: true });
     const b = await getJSON(`/api/businesses?lat=${crash.lat}&lng=${crash.lng}&radius=${RADIUS}`);
     premises = b.premises || [];
+    if (b.enriched === false) refreshContacts(crash);
   } catch (err) {
     if (!/^HTTP /.test(err.message)) {
       console.warn('Backend not reachable, showing practice run', err);
@@ -486,6 +512,16 @@ async function loadPresets() {
 }
 
 /* ---------- boot ---------- */
+/* Data hook for self-contained add-on lanes (export.js, print.js). */
+window.__witness = {
+  crash: () => S.crash,
+  premises: () => S.premises,
+  results: () => S.results,
+  approved: () => S.approved,
+  cameras: cams,
+  byId: () => S.byId,
+  letterText
+};
 renderList(); counts(); loadPresets();
 if (FORCE_DEMO) status('Practice run is on. Press <b>Find footage</b> to watch it.');
 if (params.has('autorun')) $('f').requestSubmit();
