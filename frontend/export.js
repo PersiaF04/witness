@@ -44,13 +44,17 @@ const evidence = url => {
 /* ---------- the two lists ---------- */
 function businessesCsv() {
   const premises = safe(() => w().premises()) || [];
-  const rows = [['name', 'address', 'phone', 'email_or_website', 'sources']];
+  const rows = [['name', 'address', 'phone', 'email_or_website', 'owner_of_record', 'owner_mailing_address', 'registered_agent', 'property_type', 'sources']];
   for (const p of premises) {
     rows.push([
       p.name,
       addr(p),
       p.phone,
       p.email || p.website || '',
+      (p.owner_of_record && p.owner_of_record.name) || '',
+      (p.owner_of_record && p.owner_of_record.mailing_address) || '',
+      [safe(() => p.owner_of_record.registered_agent.name), safe(() => p.owner_of_record.registered_agent.address)].filter(Boolean).join(', '),
+      (p.property && p.property.type) || '',
       (p.sources || []).join(';')
     ]);
   }

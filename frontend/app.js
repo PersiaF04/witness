@@ -173,6 +173,8 @@ function refreshContacts(crash) {
         p.email = np.email || p.email;
         if (np.address?.full && !p.address?.full) p.address = np.address;
         if (np.sources) p.sources = np.sources;
+        if (np.owner_of_record) p.owner_of_record = np.owner_of_record;
+        if (np.property) p.property = np.property;
       }
       renderList();
     } catch (e) { console.warn('Contact refresh failed', e); }
@@ -349,7 +351,7 @@ function renderList() {
       : 'checked from the street'].filter(Boolean).join(' · ');
     return `<div class="card${S.sel === p.id ? ' on' : ''}" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.name)}, open letter">
       <button class="cimg" data-zoom="${esc(p.id)}" title="See the photo bigger" aria-label="Enlarge street photo of ${esc(p.name)}"><img src="${esc(evidenceSrc(r.evidence_zoom_url || r.evidence_url))}" alt="Street view of ${esc(p.name)} showing the camera"></button>
-      <div class="cbody"><h3>${esc(p.name)}</h3><p>${esc(p.address?.full || '')}</p>
+      <div class="cbody"><h3>${esc(p.name)}</h3><p>${esc(p.address?.full || '')}</p>${ownerLine(p)}
       <p class="where"><span class="tag cam">Camera:</span> ${esc(r.where || 'seen on the front')}</p>
       <p class="how"><span class="tag no">How we checked:</span> ${how}</p>
       ${S.approved.has(p.id) ? '<span class="tag ok">Letter approved</span>' : `<button class="go mini" data-approve="${esc(p.id)}">Approve letter</button>`}</div></div>`;
@@ -360,11 +362,18 @@ function renderList() {
     <div><h3>${esc(p.name)}</h3>
     <p>${esc(p.address?.full || 'Address not listed')}${p.distance_m != null ? ` · ${Math.round(p.distance_m)} m from the crash` : ''}</p>
     <p>${p.phone ? `<a href="tel:${esc(p.phone.replace(/[^+\d]/g, ''))}">${esc(p.phone)}</a>` : 'No phone listed'}</p>
-    <p>${p.website ? `<a href="${esc(p.website)}" target="_blank" rel="noopener">${esc(p.website.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : 'No website listed'}</p>
+    ${ownerLine(p)}<p>${p.website ? `<a href="${esc(p.website)}" target="_blank" rel="noopener">${esc(p.website.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : 'No website listed'}</p>
     ${lookLabel(p)}</div></div>`).join('')}</div>`;
   el.innerHTML = cards + biz;
 }
 
+function ownerLine(p) { return p.owner_of_record?.name ? `<p class="owner">Owner of record: ${esc(p.owner_of_record.name)}</p>` : ''; }
+function ccOwner(p) {
+  const o = p.owner_of_record;
+  if (!o?.name) return '';
+  const ra = o.registered_agent;
+  return `\n\ncc: Owner of record, ${o.name}${o.mailing_address ? `\n    ${o.mailing_address}` : ''}${ra?.name ? `\n    c/o registered agent ${ra.name}${ra.address ? `, ${ra.address}` : ''}` : ''}`;
+}
 function crashWhere() { return S.crash?.label || `${S.crash.lat.toFixed(5)}, ${S.crash.lng.toFixed(5)}`; }
 function letterText(p) {
   const r = S.results[p.id];
@@ -390,7 +399,7 @@ Thank you for your help.
 Sincerely,
 
 [Paralegal name]
-[Firm name, phone]`;
+[Firm name, phone]${ccOwner(p)}`;
 }
 function renderLetter() {
   const el = $('letter');
