@@ -14,6 +14,10 @@ POST /api/scan  body {"lat":..,"lng":..,"premises":[<premise objects from above>
 -> text/event-stream, one JSON per "data:" line:
    {"type":"start","total":8}
    {"type":"walking","premise_id":"..","lat":..,"lng":..,"heading":135,"step":"Opening Street View"}
+   {"type":"frame","premise_id":"..","jpeg":"<base64 JPEG, ~640 px wide>","source":"agent"|"mirror"}
+     (live view: "agent" = the AutoCua agent's own headless Chrome; "mirror" = our own page on the
+      same view, panning, used only if the agent's browser can't be reached; at most 2 per second per premises,
+      from the walking event until that premises' result; show the latest one, drop the rest)
    {"type":"result","premise_id":"..","camera_visible":true,"where":"Dome camera above door","confidence":0.9,
     "evidence_url":"/evidence/<file>.png","evidence_zoom_url":"/evidence/<file>-zoom.png|null"}
    {"type":"result","premise_id":"..","camera_visible":false,"no_imagery":true,"where":"No public street imagery here",...}
