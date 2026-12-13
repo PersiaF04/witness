@@ -2,7 +2,7 @@
 
 From a US crash location to footage-preservation letters, in minutes.
 
-**Demo video (about 64 s):** [docs/video/witness-demo.mp4](docs/video/witness-demo.mp4) — script in [docs/video/script.md](docs/video/script.md).
+**Demo video (73 s):** [docs/video/witness-demo.mp4](docs/video/witness-demo.mp4) — script in [docs/video/script.md](docs/video/script.md).
 
 ![Witness after a practice run in Austin: four premises with a camera listed with their evidence images, and a drafted preservation letter to Congress Avenue Fuel with an Approve letter button](docs/gallery/4-letter.png)
 
