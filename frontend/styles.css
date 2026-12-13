@@ -38,7 +38,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);mi
 .leaflet-container{font-family:Overpass,system-ui,sans-serif}
 /* panel */
 aside{display:flex;flex-direction:column;background:var(--panel);min-height:0}
-.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--line)}
 .tabs button{flex:1;background:none;color:var(--soft);border-radius:0;border-bottom:3px solid transparent;font-size:18px;min-height:56px}
 .tabs button span{font-weight:800}
 .tabs button[aria-selected=true]{color:var(--ink);border-color:var(--mag)}
