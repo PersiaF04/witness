@@ -235,3 +235,36 @@ aside li,aside p,aside summary,aside h3{overflow-wrap:anywhere;word-wrap:break-w
 .rt-head .rt-act,aside button{white-space:normal;flex-shrink:1;height:auto;overflow-wrap:anywhere}
 /* overflow fix: the two result tabs keep one line but shrink with an ellipsis */
 .rt-tabs button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Usability pass: compact header, one-row samples, badge, short rows, tips in the scroll flow */
+header{padding:10px 20px;gap:8px 24px}
+h1{font-size:26px}
+.brand{flex:0 1 auto;min-width:0}
+.tagline{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40em}
+#go{min-height:48px;font-size:18px}
+input{padding:10px 14px}
+.presets{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;scrollbar-width:thin;padding-bottom:2px;-webkit-overflow-scrolling:touch}
+.presets>*{flex:none}
+.presets button.chip{min-height:34px}
+.legend{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:6px 12px}
+.legend .sep{color:var(--soft)}
+.rt-badge{display:inline-block;min-width:24px;padding:2px 7px;border-radius:12px;font-size:14px;font-weight:800;line-height:1.3;background:var(--hi);color:var(--soft);text-align:center}
+.rt-badge.hot{background:var(--mag);color:#fff}
+.rt-scroll{flex:1;overflow-y:auto;overflow-x:hidden;min-height:220px}
+.rt-scroll .list{overflow:visible;flex:none;min-height:0}
+.rt-rmain{align-items:center}
+.rt-rmain h3{flex:1}
+.rt-dist{flex:none;min-width:44px;text-align:right;font-size:14px;color:var(--soft)}
+.rt-row p{overflow-wrap:anywhere}
+.rt-row .owner{color:#7f95a1}
+.status.rt-status.done{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.status.rt-status.done .steps{flex-basis:100%;margin:0}
+.status.rt-status.done>span{flex:1 1 16em}
+.rt-next{flex:none;min-height:48px;padding:0 18px;font-weight:800}
+@media(max-width:860px){
+  header{padding:10px 12px}
+  h1{font-size:24px}
+  .brand{flex-basis:100%}
+  .status.rt-status.done .rt-next{flex:1 1 100%}
+  .legend{left:8px;right:8px;bottom:8px;gap:2px 12px}
+  .legend .sep{display:none}
+}

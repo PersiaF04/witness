@@ -16,7 +16,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 /* ---------- state ---------- */
 let S = fresh();
 function fresh() {
-  return { crash: null, premises: [], byId: {}, results: {}, sel: null, approved: new Set(), edits: {}, running: false, done: false, demo: false, cameras: 0, step: 0, tab: null, frames: {}, aviewId: null, aviewSel: null, aviewLatest: null, aviewUntil: 0, aviewFlash: 0, avdismissed: false };
+  return { crash: null, premises: [], byId: {}, results: {}, sel: null, approved: new Set(), edits: {}, running: false, done: false, demo: false, cameras: 0, step: 0, tab: null, userTab: false, frames: {}, aviewId: null, aviewSel: null, aviewLatest: null, aviewUntil: 0, aviewFlash: 0, avdismissed: false };
 }
 
 /* ---------- map (MapLibre GL, pitched 3D) ---------- */
@@ -88,11 +88,18 @@ function followAgent(lat, lng) {
   map.easeTo({ center: [lng, lat], zoom: 17.6, pitch: 62, bearing: camBearing, duration: REDUCED ? 0 : 2200 });
 }
 function panToPremise(p) { stopOrbit(); map.easeTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 17.4), duration: REDUCED ? 0 : 900 }); }
+/* End of a run: frame the 100 m circle and every premises (or the crash and its cameras) at a 3D pitch. */
 function orbitOut() {
-  if (!S.crash) return;
+  if (!S.crash || !MAP_OK) return;
   stopOrbit();
-  const gen = orbitGen;
-  map.easeTo({ center: [S.crash.lng, S.crash.lat], zoom: 16.3, pitch: 50, duration: REDUCED ? 0 : 2500 });
+  const gen = orbitGen, c = S.crash, dy = RADIUS / M_LAT, dx = RADIUS / mLng(c.lat);
+  const found = cams(), pts = (found.length ? found : S.premises).map(p => [p.lng, p.lat]);
+  const b = new maplibregl.LngLatBounds([c.lng, c.lat], [c.lng, c.lat]);
+  if (!found.length) { b.extend([c.lng - dx, c.lat - dy]); b.extend([c.lng + dx, c.lat + dy]); }
+  for (const pt of pts) b.extend(pt);
+  const cv = map.getCanvas(), pad = Math.round(Math.min(64, cv.clientWidth * .12, cv.clientHeight * .12));
+  const cam = map.cameraForBounds(b, { padding: { top: pad, bottom: pad + 24, left: pad, right: pad }, maxZoom: 18 });
+  map.easeTo({ ...(cam || { center: [c.lng, c.lat], zoom: 16.8 }), bearing: map.getBearing(), pitch: 50, duration: REDUCED ? 0 : 2500 });
   if (!REDUCED) map.once('moveend', () => { if (S.done && gen === orbitGen) startOrbit(); });
 }
 
@@ -297,7 +304,7 @@ function onEvent(ev) {
     onFrame(ev);
   } else if (ev.type === 'result') {
     S.results[ev.premise_id] = ev;
-    if (ev.camera_visible) { S.cameras++; flashFound(ev); }
+    if (ev.camera_visible) { S.cameras++; flashFound(ev); if (!S.userTab) S.tab = 'cams'; }
     refreshPin(ev.premise_id);
     renderList(); counts();
   } else if (ev.type === 'done') {
@@ -317,9 +324,9 @@ function finish(n) {
   // Anything never looked at counts as skipped.
   for (const p of scanned()) if (!S.results[p.id]) { S.results[p.id] = { premise_id: p.id, camera_visible: false, skipped: true }; refreshPin(p.id); }
   S.step = 3; S.cameras = n;
-  const places = n === 1 ? '1 place has' : `${n} places have`;
-  const letters = n === 1 ? '1 letter ready' : `${n} letters ready`;
-  status(n ? `${places} a camera. ${letters} — press Review letter on each camera, then Print approved letters.` : 'No clear cameras found near the crash. Everyone nearby lists every place you could still contact — download it as a list.', { done: true });
+  status(n
+    ? `<span>${n === 1 ? 'A camera nearby may have filmed the crash. Its letter is ready to check.' : `${n} cameras nearby may have filmed the crash. Their letters are ready to check.`}</span><button type="button" class="go rt-next" data-letter>${n === 1 ? '1 camera found' : `${n} cameras found`} → Review letter</button>`
+    : 'No clear cameras found near the crash. Everyone nearby lists every place you could still contact — download it as a list.', { done: true });
   $('go').disabled = false; $('go').textContent = 'Find footage';
   if (n && !S.sel) { const first = cams()[0]; if (first) select(first.id, false, true); }
   renderList(); counts();
@@ -332,6 +339,7 @@ const scanned = () => scanSet || S.premises;
 function curTab() { return S.tab || (cams().length ? 'cams' : 'all'); }
 function counts() {
   $('rt-n-cams').textContent = cams().length;
+  $('rt-n-cams').classList.toggle('hot', cams().length > 0);
   $('rt-n-all').textContent = S.premises.length;
   const t = curTab();
   $('rt-tab-cams').setAttribute('aria-selected', String(t === 'cams'));
@@ -377,13 +385,18 @@ function renderList() {
   }
   const all = S.premises.slice().sort((a, b) => (a.distance_m ?? 0) - (b.distance_m ?? 0));
   const head = `<div class="rt-head"><span>${all.length} ${all.length === 1 ? 'place' : 'places'} within ${RADIUS} m</span><button type="button" class="go rt-act" data-act="csv">Download list (CSV)</button></div>`;
-  el.innerHTML = head + all.map(p => `<div class="rt-row${S.sel === p.id ? ' on' : ''}" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.name)}, show on map">
-    <div class="rt-rmain"><h3>${esc(p.name)}</h3>${chip(p)}</div>
-    <p>${esc(p.address?.full || 'Address not listed')}${p.distance_m != null ? ` · ${Math.round(p.distance_m)} m` : ''}</p>
-    <p>${p.phone ? `<a href="tel:${esc(p.phone.replace(/[^+\d]/g, ''))}">${esc(p.phone)}</a>` : 'No phone'}${p.website ? ` · <a href="${esc(p.website)}" target="_blank" rel="noopener">${esc(p.website.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : ''}</p>
-    ${ownerLine(p)}</div>`).join('');
+  el.innerHTML = head + all.map(p => {
+    const addr = p.address?.full || '', n = norm(p.name), same = n.length > 3 && (norm(addr) === n || norm(addr).startsWith(n + ' '));
+    const bits = [same ? '' : esc(addr || 'Address not listed'),
+      p.phone ? `<a href="tel:${esc(p.phone.replace(/[^+\d]/g, ''))}">${esc(p.phone)}</a>` : '',
+      p.website ? `<a href="${esc(p.website)}" target="_blank" rel="noopener">${esc(p.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, ''))}</a>` : ''].filter(Boolean);
+    return `<div class="rt-row${S.sel === p.id ? ' on' : ''}" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.name)}, show on map">
+    <div class="rt-rmain"><h3>${esc(p.name)}</h3>${chip(p)}<span class="rt-dist">${p.distance_m != null ? Math.round(p.distance_m) + ' m' : ''}</span></div>
+    ${bits.length ? `<p>${bits.join(' · ')}</p>` : ''}${ownerLine(p)}</div>`;
+  }).join('');
 }
 
+const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 function ownerLine(p) { return p.owner_of_record?.name ? `<p class="owner">Owner of record: ${esc(p.owner_of_record.name)}</p>` : ''; }
 function ccOwner(p) {
   const o = p.owner_of_record;
@@ -441,7 +454,7 @@ function select(id, fromMap, quiet) {
   if (prev) refreshPin(prev);
   refreshPin(id);
   const p = S.byId[id];
-  if (p && fromMap && !S.results[id]?.camera_visible) S.tab = 'all';
+  if (p && fromMap && !S.results[id]?.camera_visible) { S.tab = 'all'; S.userTab = true; }
   if (p && pins[id]) showTip(id);
   renderList(); renderLetter();
   const row = document.querySelector(`[data-id="${CSS.escape(id)}"]`);
@@ -461,7 +474,7 @@ function zoom(id) {
 }
 
 /* ---------- events ---------- */
-for (const [t, id] of [['cams', 'rt-tab-cams'], ['all', 'rt-tab-all']]) $(id).addEventListener('click', () => { S.tab = t; renderList(); });
+for (const [t, id] of [['cams', 'rt-tab-cams'], ['all', 'rt-tab-all']]) $(id).addEventListener('click', () => { S.tab = t; S.userTab = true; renderList(); });
 $('list').addEventListener('click', e => {
   const act = e.target.closest('[data-act]');
   if (act) { e.stopPropagation(); $(act.dataset.act === 'csv' ? 'tab-csv' : 'printbtn')?.click(); return; }
@@ -496,6 +509,11 @@ $('letter').addEventListener('click', e => {
   else if (e.target.id === 'approveall') { saveEdit(); cams().forEach(c => S.approved.add(c.id)); }
   else return;
   afterApprove();
+});
+$('status').addEventListener('click', e => {
+  if (!e.target.closest('[data-letter]')) return;
+  const next = cams().find(c => !S.approved.has(c.id)) || cams()[0];
+  if (next) select(next.id);
 });
 $('zoom').addEventListener('click', e => { if (e.target === $('zoom')) $('zoom').close(); });
 $('aviewdots').addEventListener('click', e => {
