@@ -9,7 +9,11 @@ import re
 from pathlib import Path
 
 MAGENTA = "#d6127e"
-MODELS = ("claude-sonnet-5-5", "claude-sonnet-5")
+# Haiku 5.5 first: the vision call sat at ~96 s on Sonnet during a slow-API dry run.
+MODELS = ("claude-haiku-5-5", "claude-sonnet-5-5")
+MAX_WIDTH, JPEG_QUALITY = 1280, 80
+API_TIMEOUT_S, API_RETRIES = 25.0, 1
+FINAL_MODE = False  # set by scan.scan(final=True): no tiling, whole building band only
 PROMPT = """This is a Google Street View screenshot of a building. Is a security camera
 (dome, bullet, PTZ or doorbell camera) clearly visible on the building? Answer ONLY with JSON:
 {"camera_visible": true|false, "confidence": 0.0-1.0,
@@ -65,20 +69,46 @@ def parse_verdict(text: str, size: tuple[int, int] | None = None) -> dict:
     return out
 
 
-def vision_check(png: Path, prompt: str = PROMPT) -> dict:
+def prepare_image(png: Path, band: bool = False):
+    """JPEG bytes (max MAX_WIDTH wide, q80) plus a function mapping a box in those pixels back
+    to the original image. `band` crops to the building band (no sky, no road)."""
+    import io
+    from PIL import Image
+
+    with Image.open(png) as im:
+        img = im.convert("RGB")
+    w, h = img.size
+    y0 = int(h * BAND_TOP) if band else 0
+    if band:
+        img = img.crop((0, y0, w, int(h * BAND_BOTTOM)))
+    scale = min(1.0, MAX_WIDTH / img.width)
+    if scale < 1.0:
+        img = img.resize((int(img.width * scale), max(1, int(img.height * scale))), Image.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=JPEG_QUALITY)
+
+    def back(box):
+        if not box:
+            return box
+        x0, by0, x1, by1 = box
+        return [int(x0 / scale), int(by0 / scale + y0), int(x1 / scale), int(by1 / scale + y0)]
+
+    return buf.getvalue(), img.size, back
+
+
+def vision_check(png: Path, prompt: str = PROMPT, band: bool | None = None) -> dict:
     """Ask Claude whether a camera is visible. Never raises; failures read as 'not visible'."""
     try:
         import anthropic
-        from PIL import Image
 
         if not _load_env_key():
             print("[witness] vision check skipped: no ANTHROPIC_API_KEY", flush=True)
             return parse_verdict("")
-        size = Image.open(png).size
-        client = anthropic.Anthropic()
+        data, size, back = prepare_image(png, FINAL_MODE if band is None else band)
+        client = anthropic.Anthropic(timeout=API_TIMEOUT_S, max_retries=API_RETRIES)
         content = [
-            {"type": "image", "source": {"type": "base64", "media_type": "image/png",
-                                         "data": base64.b64encode(png.read_bytes()).decode()}},
+            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                         "data": base64.b64encode(data).decode()}},
             {"type": "text", "text": prompt},
         ]
         for model in MODELS:
@@ -88,7 +118,8 @@ def vision_check(png: Path, prompt: str = PROMPT) -> dict:
             except anthropic.NotFoundError:
                 continue
             text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
-            return parse_verdict(text, size)
+            v = parse_verdict(text, size)
+            return {**v, "box": back(v["box"])}
         print("[witness] vision check failed: no model available", flush=True)
     except Exception as e:
         print(f"[witness] vision check failed: {type(e).__name__}: {e}", flush=True)
@@ -166,7 +197,7 @@ def vision_check_tiled(png: Path, check=None, tile_check=None, max_workers: int 
     check = check or vision_check
     tile_check = tile_check or (lambda p: check(p, TILE_PROMPT))
     whole = check(png)
-    if _accepted(whole):
+    if _accepted(whole) or FINAL_MODE:  # final mode: one band-cropped call, no tiles
         return whole
     try:
         import tempfile

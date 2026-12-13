@@ -20,7 +20,9 @@ OVERPASS_URLS = [
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",  # fastest in testing
     "https://overpass-api.de/api/interpreter",  # often at capacity (502)
     "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
 ]
+OVERPASS_TIMEOUT_S = 12  # per mirror; past every mirror, List 1 falls back to West Kite parcels
 # The five crash locations Swans gave (hardcoded copy for GET /api/crashes; #1 is the default/demo).
 CRASHES = [
     {"id": 1, "label": "Austin · South Congress", "lat": 30.2496, "lng": -97.7494,
@@ -221,18 +223,15 @@ def premise_from_reverse(data: dict, crash_lat: float, crash_lng: float) -> dict
 async def _overpass(client: httpx.AsyncClient, query: str) -> list[dict]:
     """Try each mirror; mirrors return 200 + HTML on internal errors, so require JSON."""
     last: Exception | None = None
-    for attempt in range(2):
-        for url in OVERPASS_URLS:
-            try:
-                resp = await client.post(url, data={"data": query}, headers=UA, timeout=40)
-                resp.raise_for_status()
-                if "json" not in resp.headers.get("content-type", ""):
-                    raise RuntimeError(f"{url} returned non-JSON (server error)")
-                return resp.json().get("elements", [])
-            except Exception as exc:  # try the next mirror
-                last = exc
-        if attempt == 0:
-            await asyncio.sleep(3)
+    for url in OVERPASS_URLS:
+        try:
+            resp = await client.post(url, data={"data": query}, headers=UA, timeout=OVERPASS_TIMEOUT_S)
+            resp.raise_for_status()
+            if "json" not in resp.headers.get("content-type", ""):
+                raise RuntimeError(f"{url} returned non-JSON (server error)")
+            return resp.json().get("elements", [])
+        except Exception as exc:  # try the next mirror
+            last = exc
     raise RuntimeError(f"Overpass unavailable: {last}")
 
 
