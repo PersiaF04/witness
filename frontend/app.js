@@ -20,10 +20,15 @@ function fresh() {
 }
 
 /* ---------- map (MapLibre GL, pitched 3D) ---------- */
-const map = new maplibregl.Map({
-  container: 'map', style: 'https://tiles.openfreemap.org/styles/liberty',
-  center: [-98.35, 39.5], zoom: 3, maxPitch: 75, attributionControl: { compact: true }
-});
+// Without WebGL MapLibre throws; fall back to a no-op map so search and letters still work.
+const NOOP = new Proxy(function () {}, { get: () => NOOP, apply: () => undefined });
+let MAP_OK = true, map;
+try {
+  map = new maplibregl.Map({
+    container: 'map', style: 'https://tiles.openfreemap.org/styles/liberty',
+    center: [-98.35, 39.5], zoom: 3, maxPitch: 75, attributionControl: { compact: true }
+  });
+} catch (e) { console.warn('3D map unavailable', e); MAP_OK = false; map = NOOP; }
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const srcData = { radius: EMPTY, premises: EMPTY };
@@ -61,18 +66,18 @@ map.on('load', () => {
   map.on('mouseleave', 'premises-dot', () => { map.getCanvas().style.cursor = ''; if (S.sel) showTip(S.sel); else tip.remove(); });
 });
 const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 14, className: 'w-tip' });
-function showTip(id) { const p = S.byId[id]; if (p) tip.setLngLat([p.lng, p.lat]).setText(p.name).addTo(map); }
+function showTip(id) { const p = S.byId[id]; if (p && MAP_OK) tip.setLngLat([p.lng, p.lat]).setText(p.name).addTo(map); }
 
 /* Camera choreography: fly in, orbit a little per premises while walking, slow orbit when done until touched. */
-let orbitRaf = 0, camBearing = -20;
-function stopOrbit() { cancelAnimationFrame(orbitRaf); orbitRaf = 0; }
+let orbitRaf = 0, orbitGen = 0, camBearing = -20;
+function stopOrbit() { cancelAnimationFrame(orbitRaf); orbitRaf = 0; orbitGen++; }
 function startOrbit() {
   stopOrbit();
   if (REDUCED) return;
-  const spin = () => { map.setBearing(map.getBearing() + 0.04); orbitRaf = requestAnimationFrame(spin); };
+  const spin = () => { if (map.isEasing()) return stopOrbit(); map.setBearing(map.getBearing() + 0.04); orbitRaf = requestAnimationFrame(spin); };
   orbitRaf = requestAnimationFrame(spin);
 }
-for (const ev of ['mousedown', 'touchstart', 'wheel']) map.getCanvasContainer().addEventListener(ev, stopOrbit, { passive: true });
+for (const ev of ['mousedown', 'touchstart', 'wheel']) $('map').addEventListener(ev, stopOrbit, { passive: true, capture: true });
 function flyToCrash() {
   stopOrbit(); camBearing = -20;
   map.flyTo({ center: [S.crash.lng, S.crash.lat], zoom: 17.2, pitch: 60, bearing: camBearing, duration: REDUCED ? 0 : 3500, essential: true });
@@ -85,8 +90,10 @@ function followAgent(lat, lng) {
 function panToPremise(p) { stopOrbit(); map.easeTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 17.4), duration: REDUCED ? 0 : 900 }); }
 function orbitOut() {
   if (!S.crash) return;
+  stopOrbit();
+  const gen = orbitGen;
   map.easeTo({ center: [S.crash.lng, S.crash.lat], zoom: 16.3, pitch: 50, duration: REDUCED ? 0 : 2500 });
-  if (!REDUCED) map.once('moveend', () => { if (S.done) startOrbit(); });
+  if (!REDUCED) map.once('moveend', () => { if (S.done && gen === orbitGen) startOrbit(); });
 }
 
 const COLORS = { wait: '#a8551b', cam: '#d6127e', no: '#8a979d' };
@@ -115,6 +122,7 @@ function clearMap() {
 }
 function drawCrash() {
   clearMap();
+  if (!MAP_OK) return;
   const c = S.crash, el = document.createElement('div');
   el.className = 'crash-mk';
   el.innerHTML = '<span class="ring"></span><span class="core"></span><b>Crash</b>';
@@ -130,7 +138,7 @@ function drawPins() {
 }
 
 function moveAgent(lat, lng) {
-  if (lat == null || lng == null) return;
+  if (!MAP_OK || lat == null || lng == null || Math.abs(lat) > 90) return;
   followAgent(lat, lng);
   if (!agent) {
     const el = document.createElement('div');
@@ -497,8 +505,8 @@ function reset() {
 function begin(crash, premises) {
   S.crash = crash;
   S.premises = premises; S.byId = Object.fromEntries(premises.map(p => [p.id, p]));
-  drawCrash();
-  flyToCrash();
+  // Bad coordinates must not lock the search; the list still works without the map.
+  try { drawCrash(); flyToCrash(); } catch (e) { console.warn('Map could not show the crash', e); }
   drawPins(); counts();
   $('legend').hidden = false;
 }
