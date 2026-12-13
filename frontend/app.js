@@ -16,7 +16,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 /* ---------- state ---------- */
 let S = fresh();
 function fresh() {
-  return { crash: null, premises: [], byId: {}, results: {}, tab: 'cam', sel: null, approved: new Set(), running: false, done: false, demo: false, cameras: 0 };
+  return { crash: null, premises: [], byId: {}, results: {}, sel: null, approved: new Set(), edits: {}, running: false, done: false, demo: false, cameras: 0, step: 0, showbiz: false };
 }
 
 /* ---------- map ---------- */
@@ -108,16 +108,25 @@ function refreshContacts(crash) {
         if (np.address?.full && !p.address?.full) p.address = np.address;
         if (np.sources) p.sources = np.sources;
       }
-      if (S.tab === 'biz') renderList();
+      renderList();
     } catch (e) { console.warn('Contact refresh failed', e); }
   }, 20000);
 }
 
 /* ---------- status line ---------- */
+const STEPS = ['Finding places nearby', 'Walking the street', 'Cameras found'];
+function stepsHtml() {
+  return STEPS.map((t, i) => {
+    const n = i + 1, cls = n < S.step ? 'past' : n === S.step ? 'on' : '';
+    const label = n === 3 && S.step === 3 ? `${S.cameras} ${S.cameras === 1 ? 'camera' : 'cameras'} found` : t;
+    return `<span class="${cls}">${n < S.step ? '✓' : n}. ${label}</span>`;
+  }).join('<span class="arr">→</span>');
+}
 function status(html, opts = {}) {
   const el = $('status');
   el.classList.toggle('done', !!opts.done);
-  el.innerHTML = (opts.busy ? '<i class="pulse" aria-hidden="true"></i>' : '') + html + (S.demo ? ' <span class="note">(practice run with made-up places)</span>' : '');
+  const steps = S.step ? `<div class="steps">${stepsHtml()}</div>` : '';
+  el.innerHTML = steps + (opts.busy ? '<i class="pulse" aria-hidden="true"></i>' : '') + html + (S.demo ? ' <span class="note">(practice run with made-up places)</span>' : '');
 }
 
 /* ---------- API ---------- */
@@ -156,6 +165,7 @@ let scanTotal = 0, scanIdx = 0;
 function onEvent(ev) {
   if (ev.type === 'start') {
     scanTotal = ev.total || S.premises.length; scanIdx = 0;
+    S.step = 2;
     status(`Walking the street to look for cameras at ${scanTotal} places…`, { busy: true });
   } else if (ev.type === 'walking') {
     const p = S.byId[ev.premise_id];
@@ -181,12 +191,13 @@ function finish(n) {
   S.done = true; S.running = false; hideAgent();
   // Anything never looked at counts as skipped.
   for (const p of scanned()) if (!S.results[p.id]) { S.results[p.id] = { premise_id: p.id, camera_visible: false, skipped: true }; refreshPin(p.id); }
+  S.step = 3; S.cameras = n;
   const places = n === 1 ? '1 place has' : `${n} places have`;
   const letters = n === 1 ? '1 letter ready' : `${n} letters ready`;
-  status(n ? `${places} a camera. ${letters} — read each one and press Approve.` : 'No clear cameras found near the crash. The businesses tab still lists places you could contact.', { done: true });
+  status(n ? `${places} a camera. ${letters} — read each one and press Approve.` : 'No clear cameras found near the crash. Other places nearby still lists places you could contact.', { done: true });
   $('go').disabled = false; $('go').textContent = 'Find footage';
   if (n && !S.sel) { const first = cams()[0]; if (first) select(first.id, false); }
-  S.tab = n ? 'cam' : S.tab; tabs(); renderList(); counts();
+  renderList(); counts();
 }
 
 /* ---------- panel ---------- */
@@ -194,16 +205,14 @@ const cams = () => S.premises.filter(p => S.results[p.id]?.camera_visible);
 let scanSet = null;
 const scanned = () => scanSet || S.premises;
 function counts() {
-  $('ncam').textContent = cams().length;
-  $('nbiz').textContent = S.premises.length;
-}
-function tabs() {
-  document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === S.tab)));
+  const el = $('biztoggle');
+  if (el) el.innerHTML = `Other places nearby (${S.premises.length - cams().length}) <span class="chev" aria-hidden="true">▾</span>`;
 }
 function lookLabel(p) {
   const r = S.results[p.id];
   if (!r) return S.running ? '<span class="tag wait">Not looked at yet</span>' : '';
   if (r.camera_visible) return '<span class="tag cam">Clear camera</span>';
+  if (r.no_imagery) return '<span class="tag no">No street photos here</span>';
   if (r.skipped) return '<span class="tag no">Not looked at</span>';
   if ((r.confidence ?? 0) > 0.2) return '<span class="tag no">Not sure, skipped</span>';
   return '<span class="tag no">No camera seen</span>';
@@ -214,34 +223,29 @@ function renderList() {
     el.innerHTML = `<p class="empty">${S.crash ? 'No businesses found within 100 m of this crash.' : 'Nothing here yet — cameras and businesses will appear as we find them.'}</p>`;
     return;
   }
-  if (S.tab === 'cam') {
-    const list = cams();
-    if (!list.length) {
-      el.innerHTML = `<p class="empty">${S.running ? 'Cameras will appear here as they are found.' : 'No clear cameras found. Check <b>All nearby businesses</b> for places to contact anyway.'}</p>`;
-      return;
-    }
-    el.innerHTML = list.map(p => {
-      const r = S.results[p.id];
-      const conf = r.confidence == null ? '' : r.confidence >= .9 ? 'Very sure' : r.confidence >= .7 ? 'Confident' : 'Not sure';
-      const how = [conf, r.street_view_url
-        ? `<a href="${esc(r.street_view_url)}" target="_blank" rel="noopener">See it on Street View</a>`
-        : 'checked from the street'].filter(Boolean).join(' · ');
-      return `<div class="row${S.sel === p.id ? ' on' : ''}" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.name)}, open letter">
-        <button class="thumb" data-zoom="${esc(p.id)}" title="See the photo bigger" aria-label="Enlarge street photo of ${esc(p.name)}"><img src="${esc(evidenceSrc(r.evidence_zoom_url || r.evidence_url))}" alt="Street view of ${esc(p.name)} showing the camera"></button>
-        <div><h3>${esc(p.name)}</h3><p>${esc(p.address?.full || '')}</p>
-        <p class="where"><span class="tag cam">Camera:</span> ${esc(r.where || 'seen on the front')}</p>
-        <p class="how"><span class="tag no">How we checked:</span> ${how}</p>
-        ${S.approved.has(p.id) ? '<span class="tag ok">Letter approved</span>' : ''}</div></div>`;
-    }).join('');
-  } else {
-    const list = [...S.premises].sort((a, b) => (a.distance_m ?? 0) - (b.distance_m ?? 0));
-    el.innerHTML = list.map(p => `<div class="row nothumb" data-id="${esc(p.id)}">
-      <div><h3>${esc(p.name)}</h3>
-      <p>${esc(p.address?.full || 'Address not listed')}${p.distance_m != null ? ` · ${Math.round(p.distance_m)} m from the crash` : ''}</p>
-      <p>${p.phone ? `<a href="tel:${esc(p.phone.replace(/[^+\d]/g, ''))}">${esc(p.phone)}</a>` : 'No phone listed'}</p>
-      <p>${p.website ? `<a href="${esc(p.website)}" target="_blank" rel="noopener">${esc(p.website.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : 'No website listed'}</p>
-      ${lookLabel(p)}</div></div>`).join('');
-  }
+  const list = cams();
+  const cards = list.length ? list.map(p => {
+    const r = S.results[p.id];
+    const conf = r.confidence == null ? '' : r.confidence >= .9 ? 'Very sure' : r.confidence >= .7 ? 'Confident' : 'Not sure';
+    const how = [conf, r.street_view_url
+      ? `<a href="${esc(r.street_view_url)}" target="_blank" rel="noopener">See it on Street View</a>`
+      : 'checked from the street'].filter(Boolean).join(' · ');
+    return `<div class="card${S.sel === p.id ? ' on' : ''}" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.name)}, open letter">
+      <button class="cimg" data-zoom="${esc(p.id)}" title="See the photo bigger" aria-label="Enlarge street photo of ${esc(p.name)}"><img src="${esc(evidenceSrc(r.evidence_zoom_url || r.evidence_url))}" alt="Street view of ${esc(p.name)} showing the camera"></button>
+      <div class="cbody"><h3>${esc(p.name)}</h3><p>${esc(p.address?.full || '')}</p>
+      <p class="where"><span class="tag cam">Camera:</span> ${esc(r.where || 'seen on the front')}</p>
+      <p class="how"><span class="tag no">How we checked:</span> ${how}</p>
+      ${S.approved.has(p.id) ? '<span class="tag ok">Letter approved</span>' : `<button class="go mini" data-approve="${esc(p.id)}">Approve letter</button>`}</div></div>`;
+  }).join('') : `<p class="empty">${S.running ? 'Cameras will appear here as they are found.' : 'No clear cameras found. Check <b>Other places nearby</b> for places to contact anyway.'}</p>`;
+  const others = S.premises.filter(p => !S.results[p.id]?.camera_visible)
+    .sort((a, b) => (a.distance_m ?? 0) - (b.distance_m ?? 0));
+  const biz = `<div class="bizsec"${S.showbiz ? '' : ' hidden'}>${others.map(p => `<div class="row nothumb" data-id="${esc(p.id)}">
+    <div><h3>${esc(p.name)}</h3>
+    <p>${esc(p.address?.full || 'Address not listed')}${p.distance_m != null ? ` · ${Math.round(p.distance_m)} m from the crash` : ''}</p>
+    <p>${p.phone ? `<a href="tel:${esc(p.phone.replace(/[^+\d]/g, ''))}">${esc(p.phone)}</a>` : 'No phone listed'}</p>
+    <p>${p.website ? `<a href="${esc(p.website)}" target="_blank" rel="noopener">${esc(p.website.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : 'No website listed'}</p>
+    ${lookLabel(p)}</div></div>`).join('')}</div>`;
+  el.innerHTML = cards + biz;
 }
 
 function crashWhere() { return S.crash?.label || `${S.crash.lat.toFixed(5)}, ${S.crash.lng.toFixed(5)}`; }
@@ -282,25 +286,30 @@ function renderLetter() {
   el.innerHTML = `<h2>Letter to ${esc(p.name)}</h2>
     <p class="prog">Letter ${list.findIndex(c => c.id === p.id) + 1} of ${list.length} — read it, change anything in the box, then press Approve.</p>
     <label class="sr" for="lettertext">Letter text, you can edit it</label>
-    <textarea id="lettertext">${esc(letterText(p))}</textarea>
+    <textarea id="lettertext">${esc(S.edits[p.id] ?? letterText(p))}</textarea>
     <div class="acts">
       <button class="go" id="approve" ${ok ? 'disabled' : ''}>${ok ? 'Letter approved' : 'Approve letter'}</button>
       <button id="approveall" ${left ? '' : 'disabled'}>${left ? `Approve all ${list.length}` : `All ${list.length} approved`}</button>
     </div>
     <p class="note">Nothing is sent from here — approving marks the letter ready to mail.</p>`;
 }
+function saveEdit() {
+  const t = $('lettertext');
+  if (t && S.sel) S.edits[S.sel] = t.value;
+}
 function select(id, fromMap) {
+  saveEdit();
   const prev = S.sel; S.sel = id;
   if (prev) refreshPin(prev);
   refreshPin(id);
   const p = S.byId[id];
-  if (p && fromMap) {
-    const isCam = S.results[id]?.camera_visible;
-    if (S.tab === 'cam' && !isCam) { S.tab = 'biz'; tabs(); }
+  if (p && fromMap && !S.results[id]?.camera_visible && !S.showbiz) {
+    S.showbiz = true;
+    $('biztoggle').setAttribute('aria-expanded', 'true');
   }
   if (p && pins[id]) pins[id].openTooltip();
   renderList(); renderLetter();
-  const row = document.querySelector(`.row[data-id="${CSS.escape(id)}"]`);
+  const row = document.querySelector(`[data-id="${CSS.escape(id)}"]`);
   if (row && fromMap) row.scrollIntoView({ block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' });
   if (S.results[id]?.camera_visible && matchMedia('(max-width:860px)').matches) {
     $('letter').scrollIntoView({ block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' });
@@ -319,15 +328,18 @@ function zoom(id) {
 }
 
 /* ---------- events ---------- */
-document.querySelector('.tabs').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return;
-  S.tab = b.dataset.t; tabs(); renderList();
+$('biztoggle').addEventListener('click', () => {
+  S.showbiz = !S.showbiz;
+  $('biztoggle').setAttribute('aria-expanded', String(S.showbiz));
+  renderList();
 });
 $('list').addEventListener('click', e => {
   const z = e.target.closest('[data-zoom]');
   if (z) { e.stopPropagation(); select(z.dataset.zoom); zoom(z.dataset.zoom); return; }
+  const ap = e.target.closest('[data-approve]');
+  if (ap) { e.stopPropagation(); saveEdit(); select(ap.dataset.approve); S.approved.add(ap.dataset.approve); afterApprove(); return; }
   if (e.target.closest('a')) return;
-  const row = e.target.closest('.row[data-id]');
+  const row = e.target.closest('[data-id]');
   if (!row) return;
   const id = row.dataset.id;
   select(id);
@@ -335,17 +347,20 @@ $('list').addEventListener('click', e => {
   if (p) map.panTo([p.lat, p.lng], { animate: !REDUCED });
 });
 $('list').addEventListener('keydown', e => {
-  if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('row')) { e.preventDefault(); select(e.target.dataset.id); }
+  if ((e.key === 'Enter' || e.key === ' ') && (e.target.classList.contains('row') || e.target.classList.contains('card'))) { e.preventDefault(); select(e.target.dataset.id); }
 });
-$('letter').addEventListener('click', e => {
-  if (e.target.id === 'approve') { S.approved.add(S.sel); }
-  else if (e.target.id === 'approveall') { cams().forEach(c => S.approved.add(c.id)); }
-  else return;
+function afterApprove() {
   renderList(); renderLetter();
   const left = cams().filter(c => !S.approved.has(c.id)).length;
   status(left
     ? `Letter approved — ${left} ${left === 1 ? 'letter still needs' : 'letters still need'} a look. Pick the next camera in the list.`
     : 'All letters approved — that is everything. Nothing is sent from here.', { done: !left });
+}
+$('letter').addEventListener('click', e => {
+  if (e.target.id === 'approve') { saveEdit(); S.approved.add(S.sel); }
+  else if (e.target.id === 'approveall') { saveEdit(); cams().forEach(c => S.approved.add(c.id)); }
+  else return;
+  afterApprove();
 });
 $('zoom').addEventListener('click', e => { if (e.target === $('zoom')) $('zoom').close(); });
 
@@ -361,7 +376,8 @@ $('f').addEventListener('submit', e => {
 function reset() {
   S = fresh(); scanSet = null; scanTotal = 0; scanIdx = 0;
   layer.clearLayers(); pins = {}; agent = null;
-  $('letter').hidden = true; tabs(); counts(); renderList();
+  $('letter').hidden = true; $('biztoggle').setAttribute('aria-expanded', 'false');
+  counts(); renderList();
 }
 function begin(crash, premises) {
   S.crash = crash;
@@ -374,7 +390,7 @@ function begin(crash, premises) {
 
 async function run(q) {
   reset();
-  S.running = true;
+  S.running = true; S.step = 1;
   const go = $('go'); go.disabled = true; go.textContent = 'Looking…';
   if (FORCE_DEMO) return runDemo(q);
 
@@ -401,17 +417,14 @@ async function run(q) {
     return;
   }
   begin(crash, premises);
-  S.tab = 'biz'; tabs(); renderList();
+  renderList();
   if (!premises.length) { finish(0); return; }
   status(`Found ${premises.length} businesses near the crash. Now looking for cameras…`, { busy: true });
   const limit = 8;
   scanSet = premises.slice(0, limit);
   try {
     const final = !PRESETS.some(c => Math.abs(c.lat - crash.lat) < 1e-4 && Math.abs(c.lng - crash.lng) < 1e-4);
-    await scanStream({ lat: crash.lat, lng: crash.lng, premises, limit, final }, ev => {
-      if (ev.type === 'result' && S.tab === 'biz' && ev.camera_visible && !cams().length) { S.tab = 'cam'; tabs(); }
-      onEvent(ev);
-    });
+    await scanStream({ lat: crash.lat, lng: crash.lng, premises, limit, final }, onEvent);
   } catch (err) {
     console.warn('Scan stopped', err);
     if (!S.done && !Object.keys(S.results).length) {
@@ -464,7 +477,7 @@ async function runDemo(q, fellBack) {
   await sleep(900);
   const premises = demoPremises(crash);
   begin(crash, premises);
-  S.tab = 'biz'; tabs(); renderList();
+  renderList();
   status(`${note}Found ${premises.length} businesses within 100 m. Now looking for cameras…`, { busy: true });
   await sleep(1500);
   const gap = 1500;
@@ -474,7 +487,6 @@ async function runDemo(q, fellBack) {
     onEvent({ type: 'walking', premise_id: p.id, name: p.name, index: i + 1, total: premises.length, lat: p.lat, lng: p.lng, heading: 0, step: 'Opening Street View' });
     await sleep(gap);
     const cam = d[6] >= 0.7;
-    if (cam && S.tab === 'biz' && !cams().length) { S.tab = 'cam'; tabs(); }
     onEvent({ type: 'result', premise_id: p.id, camera_visible: cam, where: d[7], confidence: d[6], evidence_url: cam ? streetSvg(p.name, d[7], true, i) : null });
     await sleep(350);
   }
@@ -527,6 +539,7 @@ window.__witness = {
   cameras: cams,
   byId: () => S.byId,
   sel: () => S.sel,
+  edits: () => S.edits,
   letterText
 };
 renderList(); counts(); loadPresets();
