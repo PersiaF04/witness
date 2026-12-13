@@ -22,8 +22,8 @@
  {
   "id": "map2",
   "kind": "rec",
-  "src": "letter.webm",
-  "from": 5.0,
+  "src": "real.webm",
+  "from": "map",
   "min": 6,
   "caption": "Type the crash location: South Congress Ave, Austin.",
   "say": "Type the crash location. Witness flies straight there."
@@ -31,8 +31,8 @@
  {
   "id": "walk",
   "kind": "rec",
-  "src": "letter.webm",
-  "from": 11.0,
+  "src": "real.webm",
+  "from": 44.5,
   "min": 11,
   "caption": "An AI agent walks the street, looking for cameras.",
   "say": "Then an AI agent walks the street, building by building, looking for cameras."
@@ -41,7 +41,7 @@
   "id": "nearby",
   "kind": "rec",
   "src": "real.webm",
-  "from": "nearby",
+  "from": 66.0,
   "min": 9,
   "caption": "Everyone nearby, with the owner of record (West Kite).",
   "say": "You get everyone within a hundred metres, with a mailing address, and the owner of record from property records."
@@ -49,8 +49,8 @@
  {
   "id": "tips",
   "kind": "rec",
-  "src": "real.webm",
-  "from": "tips",
+  "src": "tips.webm",
+  "from": "ttips",
   "min": 8,
   "caption": "Tips for this area: 12,437 vehicles a day. Ask the city too.",
   "say": "It tells you where else to ask. On a road with twelve thousand cars a day, the city and the transit agency may have footage too."
@@ -69,8 +69,8 @@
  {
   "id": "letter2",
   "kind": "rec",
-  "src": "letter.webm",
-  "from": "lletter",
+  "src": "real.webm",
+  "from": "letter",
   "min": 10,
   "caption": "One click drafts the letter, cc the owner. A person approves.",
   "say": "One click drafts the letter to keep the footage, copied to the owner of record. A person reads it, and approves. No photo, no claim."
