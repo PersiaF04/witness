@@ -29,6 +29,17 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);mi
 .steps span.past{color:#2b7a3d}
 .status i.pulse{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--mag);margin-right:10px;animation:p 1.2s infinite}
 .legend{position:absolute;left:12px;bottom:24px;z-index:500;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:14px;display:flex;flex-direction:column;gap:2px}
+.aview{position:absolute;right:12px;bottom:24px;z-index:600;width:min(360px,44vw);background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,.18)}
+.aview[hidden]{display:none}
+.aview-head{display:flex;gap:10px;align-items:baseline;padding:8px 12px;font-size:14px}
+.aview-head b{font-weight:800;white-space:nowrap}
+.aview-head span{color:var(--soft);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aview img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;background:var(--sea)}
+.aview.found{outline:3px solid var(--mag);outline-offset:-3px}
+.aview.found .aview-head b{color:var(--mag)}
+.aview-dots{display:flex;gap:8px;justify-content:center;padding:6px}
+.adot{width:12px;height:12px;min-height:0;padding:0;border-radius:50%;background:var(--line);border:0}
+.adot.on{background:var(--mag)}
 .legend[hidden]{display:none}
 .dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;vertical-align:-1px;border:2px solid #fff}
 .dot.mag{background:var(--mag)}.dot.brown{background:var(--brown)}.dot.grey{background:var(--grey)}
@@ -93,6 +104,8 @@ dialog form{text-align:right;margin-bottom:8px}
   main{grid-template-columns:minmax(0,1fr)}
   .mapwrap{height:55vh;border-right:0;border-bottom:1px solid var(--line)}
   .status{left:12px;right:12px;top:76px;font-size:16px}
+  .aview{left:0;right:0;bottom:0;width:auto;border-radius:10px 10px 0 0;border-bottom:0}
+  .aview img{height:132px;aspect-ratio:auto}
   .tabs button{flex:1 1 45%;min-width:150px}
   .list{max-height:none}
   .letter{max-height:none}

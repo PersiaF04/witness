@@ -16,7 +16,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 /* ---------- state ---------- */
 let S = fresh();
 function fresh() {
-  return { crash: null, premises: [], byId: {}, results: {}, sel: null, approved: new Set(), edits: {}, running: false, done: false, demo: false, cameras: 0, step: 0, showbiz: false };
+  return { crash: null, premises: [], byId: {}, results: {}, sel: null, approved: new Set(), edits: {}, running: false, done: false, demo: false, cameras: 0, step: 0, showbiz: false, frames: {}, aviewId: null, aviewSel: null, aviewLatest: null, aviewUntil: 0 };
 }
 
 /* ---------- map ---------- */
@@ -160,6 +160,52 @@ async function scanStream(body, onEvent) {
 }
 const evidenceSrc = u => !u ? null : /^(data:|https?:)/.test(u) ? u : API + u;
 
+/* ---------- "What the agent sees" live view ---------- */
+function onFrame(ev) {
+  const id = ev.premise_id;
+  if (!id || !ev.jpeg) return;
+  const name = ev.name || S.byId[id]?.name || 'the next place';
+  S.frames[id] = { src: /^(data:|https?:)/.test(ev.jpeg) ? ev.jpeg : 'data:image/jpeg;base64,' + ev.jpeg, at: Date.now(), name };
+  S.aviewLatest = id;
+  paintDots();
+  if (Date.now() < S.aviewUntil) return;
+  if (S.aviewSel && id !== S.aviewSel) return;
+  showFrame(S.aviewSel || id);
+}
+function showFrame(id) {
+  const f = S.frames[id];
+  if (!f) return;
+  S.aviewId = id;
+  $('aview').hidden = false;
+  $('aviewname').textContent = 'Looking at ' + f.name + '…';
+  $('aviewimg').src = f.src;
+  paintDots();
+}
+function paintDots() {
+  const ids = Object.keys(S.frames);
+  const dots = $('aviewdots');
+  dots.hidden = ids.length < 2;
+  if (ids.length >= 2) {
+    dots.innerHTML = ids.map(p => `<button class="adot${p === S.aviewId ? ' on' : ''}" data-aprem="${esc(p)}" title="Watch this view; click again to follow the latest" aria-label="Show the view for ${esc(S.frames[p].name)}"></button>`).join('');
+  }
+}
+function flashFound(r) {
+  const el = $('aview'), name = S.byId[r.premise_id]?.name;
+  el.hidden = false;
+  el.classList.add('found');
+  const img = evidenceSrc(r.evidence_zoom_url || r.evidence_url);
+  if (img) $('aviewimg').src = img;
+  $('aviewname').textContent = 'Camera found' + (name ? ' at ' + name : '');
+  S.aviewUntil = Date.now() + 2000;
+  setTimeout(() => {
+    el.classList.remove('found');
+    S.aviewUntil = 0;
+    if (S.done) { el.hidden = true; return; }
+    const id = S.aviewSel || S.aviewLatest;
+    if (id && S.frames[id]) showFrame(id);
+  }, 2000);
+}
+
 /* ---------- event handling (shared by live + demo) ---------- */
 let scanTotal = 0, scanIdx = 0;
 function onEvent(ev) {
@@ -175,9 +221,11 @@ function onEvent(ev) {
     moveAgent(ev.lat ?? p?.lat, ev.lng ?? p?.lng);
     const name = ev.name || (p ? p.name : 'the next place');
     status(`Looking at <b>${esc(name)}</b> from the street, ${Math.max(n, 1)} of ${scanTotal}`, { busy: true });
+  } else if (ev.type === 'frame') {
+    onFrame(ev);
   } else if (ev.type === 'result') {
     S.results[ev.premise_id] = ev;
-    if (ev.camera_visible) S.cameras++;
+    if (ev.camera_visible) { S.cameras++; flashFound(ev); }
     refreshPin(ev.premise_id);
     renderList(); counts();
   } else if (ev.type === 'done') {
@@ -189,6 +237,7 @@ function onEvent(ev) {
 function finish(n) {
   if (S.done) return;
   S.done = true; S.running = false; hideAgent();
+  if (Date.now() >= S.aviewUntil) $('aview').hidden = true;
   // Anything never looked at counts as skipped.
   for (const p of scanned()) if (!S.results[p.id]) { S.results[p.id] = { premise_id: p.id, camera_visible: false, skipped: true }; refreshPin(p.id); }
   S.step = 3; S.cameras = n;
@@ -363,6 +412,13 @@ $('letter').addEventListener('click', e => {
   afterApprove();
 });
 $('zoom').addEventListener('click', e => { if (e.target === $('zoom')) $('zoom').close(); });
+$('aviewdots').addEventListener('click', e => {
+  const b = e.target.closest('[data-aprem]');
+  if (!b || !S.frames[b.dataset.aprem]) return;
+  const id = b.dataset.aprem;
+  if (S.aviewSel === id) { S.aviewSel = null; showFrame(S.aviewLatest); }
+  else { S.aviewSel = id; showFrame(id); }
+});
 
 $('f').addEventListener('submit', e => {
   e.preventDefault();
@@ -377,6 +433,7 @@ function reset() {
   S = fresh(); scanSet = null; scanTotal = 0; scanIdx = 0;
   layer.clearLayers(); pins = {}; agent = null;
   $('letter').hidden = true; $('biztoggle').setAttribute('aria-expanded', 'false');
+  $('aview').hidden = true; $('aview').classList.remove('found');
   counts(); renderList();
 }
 function begin(crash, premises) {
@@ -485,6 +542,7 @@ async function runDemo(q, fellBack) {
   for (let i = 0; i < premises.length; i++) {
     const p = premises[i], d = DEMO[i];
     onEvent({ type: 'walking', premise_id: p.id, name: p.name, index: i + 1, total: premises.length, lat: p.lat, lng: p.lng, heading: 0, step: 'Opening Street View' });
+    onEvent({ type: 'frame', premise_id: p.id, name: p.name, jpeg: streetSvg(p.name, '', false, i) });
     await sleep(gap);
     const cam = d[6] >= 0.7;
     onEvent({ type: 'result', premise_id: p.id, camera_visible: cam, where: d[7], confidence: d[6], evidence_url: cam ? streetSvg(p.name, d[7], true, i) : null });
