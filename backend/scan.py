@@ -61,7 +61,13 @@ the owner to preserve crash footage. Public imagery only. Do not sign in. Do not
 
 1. Open this exact Street View link: {url}
    It should open full street-level imagery facing: {name}, {address}.
-   If a photo gallery or a user photo opens instead of the street view, close it and open the link again.
+   If you see an indoor photo, a photo gallery, a user photo (a contributor's name or "Photo - <date>"
+   at top left, no road arrows) or "No Street View imagery", do not retry this link and do not judge
+   that photo. Open this backup link instead, which stands on the road at the crash and faces the
+   building: {backup_url}
+   If that is still a user photo, search Google Maps for "{address}", click the Street View
+   thumbnail in the place panel (or drag the yellow figure onto a blue road line in front of it),
+   then face the building. Judge only Google's own outdoor street imagery.
 2. Look at the building front. Pan left and right a little if needed (at most 4 pans). Zoom in on anything that might be a camera.
 3. Finish with done, whose value is ONLY this JSON:
 {{"camera_visible": true or false, "where": "where on the building, in plain words",
@@ -155,7 +161,10 @@ async def _screenshot(urls: list[str], path: Path) -> bool:
 
 async def scan_one(premise: dict, crash: dict) -> dict:
     url, heading, _ = street_view_url(premise, crash)
-    task = TASK.format(url=url, name=premise.get("name") or "the building",
+    back = bearing(crash["lat"], crash["lng"], premise["lat"], premise["lng"])
+    backup_url = ("https://www.google.com/maps/@?api=1&map_action=pano"
+                  f"&viewpoint={crash['lat']:.6f},{crash['lng']:.6f}&heading={back:.0f}&pitch=5&fov=80")
+    task = TASK.format(url=url, backup_url=backup_url, name=premise.get("name") or "the building",
                        address=(premise.get("address") or {}).get("full", ""))
     verdict = _parse(await asyncio.to_thread(_run_autocua, task))
     urls = screenshot_urls(verdict.get("url"), url)
