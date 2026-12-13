@@ -16,7 +16,11 @@ POST /api/scan  body {"lat":..,"lng":..,"premises":[<premise objects from above>
    {"type":"walking","premise_id":"..","lat":..,"lng":..,"heading":135,"step":"Opening Street View"}
    {"type":"result","premise_id":"..","camera_visible":true,"where":"Dome camera above door","confidence":0.9,
     "evidence_url":"/evidence/<file>.png","evidence_zoom_url":"/evidence/<file>-zoom.png|null"}
+   {"type":"result","premise_id":"..","camera_visible":false,"no_imagery":true,"where":"No public street imagery here",...}
+     (no Google outdoor panorama within 50 m, or no GOOGLE_MAPS_API_KEY: unknown, not a no-camera finding; show grey)
    {"type":"done","cameras":4}
+   Street View is opened on Google's own outdoor pano (Street View metadata API, source=outdoor, copyright Google),
+   never a user photosphere; if AutoCua drifts onto a user photo, the vision check of our pano decides alone.
    Rule: camera_visible is only true when AutoCua AND a Claude vision check of the evidence
    image both see a camera, confidence (the lower of the two) >= 0.7, and an evidence image exists.
    When the vision check boxes the camera, evidence_url has a magenta (#d6127e) ring around it and
