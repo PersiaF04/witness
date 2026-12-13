@@ -77,6 +77,26 @@ def permit_hints(rows: list[dict]) -> dict[str, dict]:
     return hints
 
 
+async def parcel_premises(lat: float, lng: float, radius: int = 100) -> list[dict]:
+    """List 1 without OSM: every West Kite parcel within `radius` as a premises (address,
+    owner of record), nearest first. [] when West Kite is unavailable."""
+    key = W._key()
+    if not key:
+        return []
+    near = {"lat": f"{lat:.6f}", "lng": f"{lng:.6f}", "radius_m": str(max(50, radius))}
+    try:
+        async with httpx.AsyncClient(timeout=30) as c:
+            st, body = await W._call(c, key, f"{API}/find/properties",
+                                     {**near, "limit": "100", "max_cost_usd": "0.15"})
+    except Exception:
+        return []
+    rows = ((body.get("data") or {}).get("properties") or []) if st == 200 else []
+    out = [p for p in new_parcels(rows, [], {"lat": lat, "lng": lng}) if p["address"]["line"]]
+    for p in out:
+        p["address_complete"] = bool(p["address"]["line"] and p["address"]["zip"])
+    return sorted(out, key=lambda p: p["distance_m"])
+
+
 async def area(premises: list[dict], lat: float, lng: float, radius: int = 100) -> list[dict]:
     """Add missed parcels and camera hints to premises in place; return parcel outlines."""
     key = W._key()

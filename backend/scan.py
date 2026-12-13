@@ -17,11 +17,13 @@ try:
     from .liveview import LAST_FRAMES, stream_frames
     from .panos import find_pano, is_user_photo_url
     from . import mapillary
+    from . import evidence as _evidence
 except ImportError:  # run as a script from backend/
     from evidence import mark_camera, vision_check
     from liveview import LAST_FRAMES, stream_frames
     from panos import find_pano, is_user_photo_url
     import mapillary
+    import evidence as _evidence
 
 EVIDENCE_DIR = Path(__file__).resolve().parent.parent / "evidence"
 EVIDENCE_DIR.mkdir(exist_ok=True)
@@ -199,7 +201,12 @@ async def scan_one(premise: dict, pano: dict | None, port: int | None = None,
             if port and queue is not None else None)
     agent = asyncio.ensure_future(asyncio.to_thread(_run_autocua, task, port))
     try:
-        done, _ = await asyncio.wait({agent}, timeout=AGENT_BUDGET_S)
+        try:
+            done, _ = await asyncio.wait({agent}, timeout=AGENT_BUDGET_S)
+        except asyncio.CancelledError:  # the race already has a verdict: the slot waits for it
+            if port:
+                RUNNING_AGENTS[port] = agent
+            raise
         if done:
             verdict = _parse(agent.result())
         else:  # keep the walk moving: judge our own view; the slot waits for the agent to end
@@ -288,6 +295,65 @@ async def scan_with_mapillary(p: dict, pano: dict, views: list[dict], port: int 
     return walk
 
 
+RACE_DEADLINE_S = 75.0  # final mode: a premises reports by then, from whatever has a verdict
+
+
+async def first_verdict(tasks: list, deadline: float = RACE_DEADLINE_S) -> dict | None:
+    """Race verdict tasks: a confident camera from any returns at once; otherwise wait until all
+    finish or `deadline` passes and return the first no-camera verdict in `tasks` order.
+    Tasks still running are cancelled. Failed tasks and None results count as no verdict."""
+    loop = asyncio.get_running_loop()
+    end = loop.time() + deadline
+    pending, results = set(tasks), {}
+    try:
+        while pending:
+            left = end - loop.time()
+            if left <= 0:
+                break
+            done, pending = await asyncio.wait(pending, timeout=left,
+                                               return_when=asyncio.FIRST_COMPLETED)
+            for t in done:
+                r = None if t.cancelled() or t.exception() else t.result()
+                if isinstance(r, dict):
+                    if r.get("camera_visible"):
+                        return r
+                    results[t] = r
+    finally:
+        for t in pending:
+            t.cancel()
+    return next((results[t] for t in tasks if t in results), None)
+
+
+async def direct_check(p: dict, pano: dict) -> dict | None:
+    """Browser-free of AutoCua: screenshot our own Google pano and vision-check it from t=0."""
+    if pano.get("source") == "mapillary":
+        return None
+    stem = f"{re.sub(r'[^a-zA-Z0-9-]', '_', str(p['id']))}-direct-{int(time.time())}"
+    evidence, zoom = EVIDENCE_DIR / f"{stem}.png", EVIDENCE_DIR / f"{stem}-zoom.png"
+    if not await _screenshot([pano["url"]], evidence):
+        return None
+    seen = await asyncio.to_thread(vision_check, evidence)
+    hit = bool(seen["camera_visible"] and seen["box"] and seen["confidence"] >= MIN_CONFIDENCE)
+    zoomed = hit and await asyncio.to_thread(mark_camera, evidence, seen["box"], zoom)
+    return {"type": "result", "premise_id": p["id"], "camera_visible": hit,
+            "where": seen.get("what") or ("" if hit else "No camera seen in Street View"),
+            "confidence": seen["confidence"], "evidence_url": f"/evidence/{evidence.name}",
+            "evidence_zoom_url": f"/evidence/{zoom.name}" if zoomed else None,
+            "street_view_url": pano["url"], "heading": pano["heading"]}
+
+
+async def scan_final(p: dict, pano: dict, views: list[dict], port: int | None = None,
+                     queue: asyncio.Queue | None = None) -> dict | None:
+    """Final mode: AutoCua's walk, a direct vision check of our pano and the Mapillary check
+    all start at t=0; first confident camera wins, else the best verdict by RACE_DEADLINE_S."""
+    tasks = [asyncio.ensure_future(scan_one(p, pano, port, queue)),
+             asyncio.ensure_future(direct_check(p, pano))]
+    if views:
+        tasks.append(asyncio.ensure_future(
+            asyncio.to_thread(mapillary.check_views, p, views, 1, True)))
+    return await first_verdict(tasks)
+
+
 async def warmup() -> bool:
     """Open headless Chrome on Google Maps once and press "Reject all" if the consent page shows."""
     from playwright.async_api import async_playwright
@@ -306,8 +372,11 @@ async def warmup() -> bool:
     return True
 
 
-async def scan(crash: dict, premises: list[dict], limit: int = 8, parallel: int = 2):
-    """Yield contract events. Nearest premises first; `parallel` agents at once."""
+async def scan(crash: dict, premises: list[dict], limit: int = 8, parallel: int = 2,
+               final: bool = False):
+    """Yield contract events. Nearest premises first; `parallel` agents at once.
+    `final`: race every check per premises (scan_final), one band-cropped vision call each."""
+    _evidence.FINAL_MODE = final
     todo = sorted(premises, key=lambda p: p.get("distance_m", 0))[:limit]
     yield {"type": "start", "total": len(todo)}
     queue: asyncio.Queue = asyncio.Queue()
@@ -325,8 +394,12 @@ async def scan(crash: dict, premises: list[dict], limit: int = 8, parallel: int 
                          "lng": pano["lng"], "heading": round(pano["heading"]), "index": i + 1,
                          "total": len(todo), "name": p.get("name"), "step": "Opening Street View"})
         try:
-            await queue.put(await asyncio.wait_for(scan_with_mapillary(p, pano, views, port, queue),
-                                                   PREMISE_TIMEOUT_S))
+            run = (scan_final(p, pano, views, port, queue) if final
+                   else scan_with_mapillary(p, pano, views, port, queue))
+            res = await asyncio.wait_for(run, PREMISE_TIMEOUT_S)
+            if res is None:
+                raise asyncio.TimeoutError
+            await queue.put(res)
         except asyncio.TimeoutError:  # the walk always moves on
             await queue.put({"type": "result", "premise_id": p["id"], "camera_visible": False,
                              "where": "Took too long, skipped", "confidence": 0.0,

@@ -67,6 +67,21 @@ async def area(lat: float, lng: float):
         return {"lat": lat, "lng": lng, "bullets": []}
 
 
+async def businesses_or_parcels(lat: float, lng: float, radius: int) -> dict:
+    """OSM premises; when every Overpass mirror fails, West Kite parcels so List 1 never 500s."""
+    from backend import westkite_area
+
+    try:
+        return await _places().businesses(lat, lng, radius)
+    except Exception as e:
+        print(f"[witness] Overpass failed ({type(e).__name__}: {e}); using West Kite parcels", flush=True)
+    premises = await westkite_area.parcel_premises(lat, lng, radius)
+    return {"crash": {"lat": lat, "lng": lng}, "premises": premises[:MAX_FALLBACK], "fallback": "westkite"}
+
+
+MAX_FALLBACK = 20
+
+
 @app.get("/api/businesses")
 async def businesses(lat: float, lng: float, radius: int = 100, enrich: bool = True, fresh: bool = False):
     hit = None if fresh else cache.get_businesses(lat, lng, radius, enriched=False)
@@ -75,8 +90,9 @@ async def businesses(lat: float, lng: float, radius: int = 100, enrich: bool = T
     if hit:  # plain list on disk, enrichment never finished: skip the slow Overpass/Nominatim step
         found = {k: v for k, v in hit.items() if k != "enriched"}
     else:
-        found = await _places().businesses(lat, lng, radius)
-        cache.put_businesses(lat, lng, radius, {**found, "enriched": False}, enriched=False)
+        found = await businesses_or_parcels(lat, lng, radius)
+        if not found.get("fallback"):  # a parcel fallback is not cached: retry Overpass next time
+            cache.put_businesses(lat, lng, radius, {**found, "enriched": False}, enriched=False)
     plain = {**found, "enriched": False}
     if not enrich:
         return plain
@@ -134,7 +150,8 @@ async def scan(request: Request):
                 yield f"data: {json.dumps({**ev, 'replay': True})}\n\n"
             return
         seen: list[dict] = []
-        async for ev in scanner.scan(crash, premises, limit=limit, parallel=parallel):
+        async for ev in scanner.scan(crash, premises, limit=limit, parallel=parallel,
+                                          final=bool(body.get("final"))):
             if ev.get("type") != "frame":  # live frames are not worth replaying
                 seen.append(ev)
             yield f"data: {json.dumps(ev)}\n\n"

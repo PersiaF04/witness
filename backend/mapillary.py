@@ -139,8 +139,11 @@ def viewer_pano(view: dict) -> dict:
             "url": view["viewer"], "source": "mapillary"}
 
 
-def check_views(premise: dict, views: list[dict], tries: int = 2) -> dict | None:
-    """Vision-check the best 1-2 images; a contract result when a camera is found, else None."""
+def check_views(premise: dict, views: list[dict], tries: int = 2,
+                negative: bool = False) -> dict | None:
+    """Vision-check the best 1-2 images; a contract result when a camera is found, else None
+    (or, with `negative`, a no-camera result carrying the first checked image as evidence)."""
+    miss = None
     stem_id = re.sub(r"[^a-zA-Z0-9-]", "_", str(premise["id"]))
     for view in views[:tries]:
         try:
@@ -157,6 +160,13 @@ def check_views(premise: dict, views: list[dict], tries: int = 2) -> dict | None
             continue
         seen = vision_check_tiled(png)
         if not (seen["camera_visible"] and seen["box"] and seen["confidence"] >= MIN_CONFIDENCE):
+            if negative and miss is None:
+                miss = {"type": "result", "premise_id": premise["id"], "camera_visible": False,
+                        "where": seen.get("what") or "No camera seen in street imagery",
+                        "confidence": seen["confidence"], "evidence_url": f"/evidence/{png.name}",
+                        "evidence_zoom_url": None, "source": "mapillary",
+                        "captured_at": view.get("captured_at"),
+                        "street_view_url": view["viewer"], "heading": view["heading"]}
             continue
         zoomed = mark_camera(png, seen["box"], zoom)
         return {"type": "result", "premise_id": premise["id"], "camera_visible": True,
@@ -165,4 +175,4 @@ def check_views(premise: dict, views: list[dict], tries: int = 2) -> dict | None
                 "evidence_zoom_url": f"/evidence/{zoom.name}" if zoomed else None,
                 "source": "mapillary", "captured_at": view.get("captured_at"),
                 "street_view_url": view["viewer"], "heading": view["heading"]}
-    return None
+    return miss
