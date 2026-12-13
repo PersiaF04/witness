@@ -50,7 +50,9 @@ function buildDialog() {
     set('witness.date', info.date);
     d.close();
     buildPrintView(d._list || [], info);
+    document.body.classList.add('printing');
     window.print();
+    document.body.classList.remove('printing'); // afterprint also covers async cases
   });
   document.body.appendChild(d);
   return d;
@@ -61,13 +63,19 @@ function buildPrintView(list, info) {
   if (!pv) {
     pv = document.createElement('div');
     pv.id = 'printview';
+    pv.style.display = 'none'; // hidden on screen; the !important print rule overrides this on paper
     document.body.appendChild(pv);
   }
   const w = window.__witness;
   const res = w.results();
+  // app.js only stores approval, not textarea edits — but the selected letter's
+  // edits still live in #lettertext, so pick those up for the letter on screen.
+  const editedId = document.querySelector('.row.on')?.dataset.id;
+  const ta = document.getElementById('lettertext');
+  const letterOpen = !document.getElementById('letter')?.hidden;
   pv.innerHTML = list.map(p => {
     const r = res[p.id] || {};
-    const body = w.letterText(p)
+    const body = (ta && letterOpen && editedId === p.id ? ta.value : w.letterText(p))
       .split('[Paralegal name]').join(info.para)
       .split('[Firm name, phone]').join(info.firm);
     return `<section class="page">
@@ -78,11 +86,11 @@ function buildPrintView(list, info) {
   }).join('');
 }
 
+const approvedLetters = w => w ? w.cameras().filter(p => w.approved().has(p.id)) : [];
+
 btn.addEventListener('click', e => {
   e.stopPropagation(); // keep the app.js tab handler from treating this as a tab
-  const w = window.__witness;
-  if (!w) return;
-  const list = w.cameras().filter(p => w.approved().has(p.id));
+  const list = approvedLetters(window.__witness);
   if (!list.length) {
     const t = btn.textContent;
     btn.textContent = 'Approve letters first';
@@ -96,4 +104,19 @@ btn.addEventListener('click', e => {
   dlg.querySelector('#p-date').value = get('witness.date') || today();
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
 });
+
+/* Browser Print (Ctrl+P / menu): rebuild the letter pages fresh so the printout
+   is never blank or stale; with nothing approved, print the app as normal. */
+window.addEventListener('beforeprint', () => {
+  const list = approvedLetters(window.__witness);
+  const pv = document.getElementById('printview');
+  if (!list.length) {
+    document.body.classList.remove('printing');
+    if (pv) pv.remove();
+    return;
+  }
+  buildPrintView(list, { firm: get('witness.firm'), para: get('witness.para'), date: get('witness.date') || today() });
+  document.body.classList.add('printing');
+});
+window.addEventListener('afterprint', () => document.body.classList.remove('printing'));
 })();
