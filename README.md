@@ -2,6 +2,8 @@
 
 From a US crash location to footage-preservation letters, in minutes.
 
+![Witness after a practice run in Austin: four premises with a camera listed with their evidence images, and a drafted preservation letter to Congress Avenue Fuel with an Approve letter button](docs/gallery/4-letter.png)
+
 Built at the Algosoup FDE Hackathon (13 Dec 2026) for the Swans "Find the footage"
 client challenge. When a crash claim depends on video, the footage sits on a nearby
 shop, gas-station or home camera and is overwritten on the owner's schedule. Firms
@@ -26,7 +28,18 @@ uvicorn backend.app:app --port 8787
 Open http://127.0.0.1:8787, type a crash address or `lat, lng`, press
 **Find footage**. `frontend/mock.html` shows the same flow on sample data.
 
+## Architecture
+
+![Hand-drawn architecture in four bands. Band 1, Paralegal (browser): types the crash address, watches the map, presses Approve; an arrow labelled "crash address" goes down to band 2, Witness API (FastAPI), which finds the crash, lists premises within 100 m and streams the camera hunt. Three arrows fan out into band 3: "who is nearby?" to List 1, OpenStreetMap + Nominatim; "how to reach them?" to Contacts, business websites + Claude web search (sourced); "who has a camera?" to List 2, AutoCua walks Street View + Claude vision check. Arrows labelled "mailing address", "phone, email" and "only confidence >= 0.7 with a picture" lead into band 4, What the firm gets: evidence images + preservation letters, one Approve each.](docs/architecture/overview.svg)
+
+Editable scene: [`docs/architecture/overview.excalidraw`](docs/architecture/overview.excalidraw).
+Re-render with `node docs/architecture/render.mjs docs/architecture/overview.excalidraw`
+(set `PLAYWRIGHT_FROM` to a `package.json` whose folder has `@playwright/test` installed).
+Screenshots for the Devpost gallery are in [`docs/gallery/`](docs/gallery/).
+
 ## How it works
+
+<details><summary>Request flow (Mermaid)</summary>
 
 ```mermaid
 flowchart LR
@@ -41,6 +54,8 @@ flowchart LR
     L2 --> D[Draft preservation letter]
     D --> H[Human approves each letter]
 ```
+
+</details>
 
 1. **Geocode** the crash (Nominatim, US).
 2. **Nearby premises** within 100 m from one Overpass query — named businesses
