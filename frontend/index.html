@@ -26,7 +26,6 @@
 <main>
   <section class="mapwrap">
     <div id="map" role="region" aria-label="Map around the crash"></div>
-    <div class="status" id="status" role="status" aria-live="polite">Type where the crash happened and press <b>Find footage</b> — or tap a sample crash below.</div>
     <div class="aview" id="aview" hidden>
       <div class="aview-head"><b>What the agent sees</b><span id="aviewname">…</span></div>
       <img id="aviewimg" alt="What the agent is looking at right now">
@@ -39,11 +38,16 @@
     </div>
   </section>
   <aside>
-    <div class="tabs" role="group" aria-label="Other places and actions">
-      <button type="button" id="biztoggle" aria-expanded="false">Other places nearby (0) <span class="chev" aria-hidden="true">▾</span></button>
+    <div class="status rt-status" id="status" role="status" aria-live="polite">Type where the crash happened and press <b>Find footage</b> — or tap a sample crash above.</div>
+    <div class="rt-tabs" role="tablist" aria-label="Results">
+      <button type="button" role="tab" id="rt-tab-cams" aria-controls="list" aria-selected="false">Cameras seen (<span id="rt-n-cams">0</span>)</button>
+      <button type="button" role="tab" id="rt-tab-all" aria-controls="list" aria-selected="true">Everyone nearby (<span id="rt-n-all">0</span>)</button>
     </div>
     <div class="list" id="list" role="tabpanel"></div>
+    <div id="rt-tips" class="rt-tips"></div>
     <div class="letter" id="letter" hidden></div>
+    <!-- export.js and print.js add their buttons here; the tab headers press them. -->
+    <div class="tabs rt-hidden" aria-hidden="true"></div>
   </aside>
 </main>
 <dialog id="zoom">

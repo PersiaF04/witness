@@ -11,13 +11,13 @@
 
   function mount() {
     if (card) return card;
-    const aside = document.querySelector('aside');
+    const aside = document.getElementById('rt-tips') || document.querySelector('aside');
     if (!aside) return null;
     card = document.createElement('details');
     card.className = 'area';
-    card.open = true;
+    card.open = false;
     card.hidden = true;
-    card.innerHTML = '<summary>Area around the crash</summary><ul></ul>';
+    card.innerHTML = '<summary>Tips for this area</summary><ul></ul>';
     aside.appendChild(card);
     return card;
   }
