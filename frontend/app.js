@@ -318,7 +318,7 @@ function finish(n) {
   const letters = n === 1 ? '1 letter ready' : `${n} letters ready`;
   status(n ? `${places} a camera. ${letters} — read each one and press Approve.` : 'No clear cameras found near the crash. Other places nearby still lists places you could contact.', { done: true });
   $('go').disabled = false; $('go').textContent = 'Find footage';
-  if (n && !S.sel) { const first = cams()[0]; if (first) select(first.id, false); }
+  if (n && !S.sel) { const first = cams()[0]; if (first) select(first.id, false, true); }
   renderList(); counts();
 }
 
@@ -405,29 +405,24 @@ Sincerely,
 [Paralegal name]
 [Firm name, phone]${ccOwner(p)}`;
 }
-function renderLetter() {
-  const el = $('letter');
-  const p = S.byId[S.sel];
-  if (!p || !S.results[p.id]?.camera_visible) { el.hidden = true; return; }
-  el.hidden = false;
-  const ok = S.approved.has(p.id);
-  const list = cams();
-  const left = list.filter(c => !S.approved.has(c.id)).length;
-  el.innerHTML = `<h2>Letter to ${esc(p.name)}</h2>
-    <p class="prog">Letter ${list.findIndex(c => c.id === p.id) + 1} of ${list.length} — read it, change anything in the box, then press Approve.</p>
-    <label class="sr" for="lettertext">Letter text, you can edit it</label>
-    <textarea id="lettertext">${esc(S.edits[p.id] ?? letterText(p))}</textarea>
-    <div class="acts">
-      <button class="go" id="approve" ${ok ? 'disabled' : ''}>${ok ? 'Letter approved' : 'Approve letter'}</button>
-      <button id="approveall" ${left ? '' : 'disabled'}>${left ? `Approve all ${list.length}` : `All ${list.length} approved`}</button>
-    </div>
-    <p class="note">Nothing is sent from here — approving marks the letter ready to mail.</p>`;
+function renderLetter() { $('letter').hidden = true; }
+function openLetter(id) {
+  const p = S.byId[id], r = S.results[id];
+  if (!p || !r?.camera_visible || !window.LetterDrawer) return;
+  const list = cams(), when = r.captured_at ? new Date(r.captured_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short' }) : '';
+  LetterDrawer.open(p, S.edits[id] ?? letterText(p), text => {
+    S.edits[id] = text; S.approved.add(id); afterApprove();
+    const nx = cams().find(c => !S.approved.has(c.id));
+    return nx ? () => { select(nx.id, false, true); openLetter(nx.id); } : null;
+  }, { img: evidenceSrc(r.evidence_zoom_url || r.evidence_url), where: r.where, source: [r.source === 'mapillary' ? 'Mapillary' : 'Google Street View', when].filter(Boolean).join(', '),
+    index: list.findIndex(c => c.id === id) + 1, total: list.length, approved: S.approved.has(id),
+    onEdit: t => { S.edits[id] = t; }, onZoom: () => zoom(id) });
 }
 function saveEdit() {
   const t = $('lettertext');
   if (t && S.sel && !$('letter').hidden) S.edits[S.sel] = t.value;
 }
-function select(id, fromMap) {
+function select(id, fromMap, quiet) {
   saveEdit();
   const prev = S.sel; S.sel = id;
   if (prev) refreshPin(prev);
@@ -441,9 +436,7 @@ function select(id, fromMap) {
   renderList(); renderLetter();
   const row = document.querySelector(`[data-id="${CSS.escape(id)}"]`);
   if (row && fromMap) row.scrollIntoView({ block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' });
-  if (S.results[id]?.camera_visible && matchMedia('(max-width:860px)').matches) {
-    $('letter').scrollIntoView({ block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' });
-  }
+  if (!quiet) openLetter(id);
 }
 
 /* ---------- zoom dialog ---------- */
@@ -465,9 +458,9 @@ $('biztoggle').addEventListener('click', () => {
 });
 $('list').addEventListener('click', e => {
   const z = e.target.closest('[data-zoom]');
-  if (z) { e.stopPropagation(); select(z.dataset.zoom); zoom(z.dataset.zoom); return; }
+  if (z) { e.stopPropagation(); select(z.dataset.zoom, false, true); zoom(z.dataset.zoom); return; }
   const ap = e.target.closest('[data-approve]');
-  if (ap) { e.stopPropagation(); saveEdit(); select(ap.dataset.approve); S.approved.add(ap.dataset.approve); afterApprove(); return; }
+  if (ap) { e.stopPropagation(); saveEdit(); select(ap.dataset.approve, false, true); S.approved.add(ap.dataset.approve); afterApprove(); return; }
   if (e.target.closest('a')) return;
   const row = e.target.closest('[data-id]');
   if (!row) return;
@@ -514,6 +507,7 @@ function reset() {
   S = fresh(); scanSet = null; scanTotal = 0; scanIdx = 0;
   clearMap();
   $('letter').hidden = true; $('biztoggle').setAttribute('aria-expanded', 'false');
+  window.LetterDrawer?.close();
   $('aview').hidden = true; $('aview').classList.remove('found');
   counts(); renderList();
 }
