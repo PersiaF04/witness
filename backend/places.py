@@ -291,7 +291,8 @@ async def _add_frontages(client: httpx.AsyncClient, premises: list[dict], street
             p = premise_from_reverse(await _reverse_raw(client, plat, plng), lat, lng)
         except Exception:
             continue
-        if not p or p["distance_m"] > radius * 1.5 or p["id"] in ids:
+        # Nominatim returns the feature's own location, which can lie past the sample point
+        if not p or p["id"] in ids or haversine_m(lat, lng, p["lat"], p["lng"]) > radius:
             continue
         key = _addr_key(p["_housenumber"], p["_street"])
         if key in known:
@@ -328,12 +329,15 @@ async def businesses(lat: float, lng: float, radius: int = 100) -> dict:
             try:
                 data = await _reverse_raw(client, p["lat"], p["lng"])
                 _merge_reverse(p, data.get("address") or {})
-                if p["kind"] == "residence" and _rev_commercial(data):
+                rev = data.get("address") or {}
+                same = _addr_key(p["_housenumber"], p["_street"]) == _addr_key(
+                    rev.get("house_number"), rev.get("road"))
+                if p["kind"] == "residence" and same and _rev_commercial(data):
                     p["kind"] = "business"
             except Exception:
                 pass
 
-        if len([p for p in premises if p["address"]["line"]]) < MIN_PREMISES:
+        if len({_addr_key(p["_housenumber"], p["_street"]) for p in premises} - {None}) < MIN_PREMISES:
             await _add_frontages(client, premises, streets, lat, lng, radius)
             premises.sort(key=lambda p: p["distance_m"])
 
