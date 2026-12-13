@@ -54,6 +54,17 @@ async def _enrich_and_cache(found: dict, lat: float, lng: float, radius: int) ->
     return out
 
 
+@app.get("/api/area")
+async def area(lat: float, lng: float):
+    """West Kite facts about the crash area, each framed as where footage is likely."""
+    from backend import area as area_intel
+
+    try:
+        return await area_intel.area(lat, lng)
+    except Exception:
+        return {"lat": lat, "lng": lng, "bullets": []}
+
+
 @app.get("/api/businesses")
 async def businesses(lat: float, lng: float, radius: int = 100, enrich: bool = True, fresh: bool = False):
     hit = None if fresh else cache.get_businesses(lat, lng, radius, enriched=False)
