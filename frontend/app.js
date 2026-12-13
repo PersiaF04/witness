@@ -526,6 +526,7 @@ window.__witness = {
   approved: () => S.approved,
   cameras: cams,
   byId: () => S.byId,
+  sel: () => S.sel,
   letterText
 };
 renderList(); counts(); loadPresets();

@@ -9,6 +9,12 @@ const today = () => {
   const t = new Date();
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
 };
+/* Incident dates are only meaningful for the crash they were confirmed against. */
+const crashKey = () => {
+  const c = window.__witness?.crash();
+  return c ? (c.label || `${c.lat},${c.lng}`) : '';
+};
+let lastInfo = null; // last confirmed dialog submission, kept in memory so a blocked-storage session still prints it
 
 const tabs = document.querySelector('.tabs');
 if (!tabs) return;
@@ -45,9 +51,12 @@ function buildDialog() {
       para: d.querySelector('#p-para').value.trim(),
       date: d.querySelector('#p-date').value.trim()
     };
+    info.datefor = crashKey();
+    lastInfo = info;
     set('witness.firm', info.firm);
     set('witness.para', info.para);
     set('witness.date', info.date);
+    set('witness.datefor', info.datefor);
     d.close();
     buildPrintView(d._list || [], info);
     document.body.classList.add('printing');
@@ -68,9 +77,10 @@ function buildPrintView(list, info) {
   }
   const w = window.__witness;
   const res = w.results();
-  // app.js only stores approval, not textarea edits — but the selected letter's
-  // edits still live in #lettertext, so pick those up for the letter on screen.
-  const editedId = document.querySelector('.row.on')?.dataset.id;
+  // app.js only stores approval, not textarea edits — but the open letter's edits
+  // still live in #lettertext. __witness.sel() names the premise that textarea
+  // belongs to, on either tab; .row.on is kept as a fallback for older app.js.
+  const editedId = (w.sel && w.sel()) || document.querySelector('.row.on')?.dataset.id;
   const ta = document.getElementById('lettertext');
   const letterOpen = !document.getElementById('letter')?.hidden;
   pv.innerHTML = list.map(p => {
@@ -79,7 +89,7 @@ function buildPrintView(list, info) {
       .split('[Paralegal name]').join(info.para)
       .split('[Firm name, phone]').join(info.firm);
     return `<section class="page">
-  <header class="phead">${esc(info.firm)} · ${esc(info.para)} · Incident date: ${esc(info.date)}</header>
+  <header class="phead">${esc(info.firm)} · ${esc(info.para)} · Incident date: ${esc(info.date || '____________')}</header>
   <div class="lbody">${esc(body)}</div>
   <footer class="pfoot">${esc(p.name)} · ${esc(p.address?.full || '')} · Camera seen: ${esc(r.where || 'on the front')}</footer>
 </section>`;
@@ -101,12 +111,16 @@ btn.addEventListener('click', e => {
   dlg._list = list;
   dlg.querySelector('#p-firm').value = get('witness.firm');
   dlg.querySelector('#p-para').value = get('witness.para');
-  dlg.querySelector('#p-date').value = get('witness.date') || today();
+  dlg.querySelector('#p-date').value = (get('witness.datefor') === crashKey() ? get('witness.date') : '') || today();
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
 });
 
 /* Browser Print (Ctrl+P / menu): rebuild the letter pages fresh so the printout
-   is never blank or stale; with nothing approved, print the app as normal. */
+   is never blank or stale; with nothing approved, print the app as normal.
+   The confirmed details come from the in-memory submission first (a storage-
+   blocked session still prints them, and an intentionally blank date stays
+   blank); the incident date is dropped when it was confirmed for a different
+   crash, so an old date can't label a new incident. */
 window.addEventListener('beforeprint', () => {
   const list = approvedLetters(window.__witness);
   const pv = document.getElementById('printview');
@@ -115,7 +129,9 @@ window.addEventListener('beforeprint', () => {
     if (pv) pv.remove();
     return;
   }
-  buildPrintView(list, { firm: get('witness.firm'), para: get('witness.para'), date: get('witness.date') || today() });
+  const base = lastInfo || { firm: get('witness.firm'), para: get('witness.para'), date: get('witness.date'), datefor: get('witness.datefor') };
+  const info = { firm: base.firm, para: base.para, date: base.datefor === crashKey() ? base.date : '' };
+  buildPrintView(list, info);
   document.body.classList.add('printing');
 });
 window.addEventListener('afterprint', () => document.body.classList.remove('printing'));
