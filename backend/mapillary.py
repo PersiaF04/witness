@@ -167,7 +167,7 @@ def check_views(premise: dict, views: list[dict], tries: int = 2,
                 negative: bool = False) -> dict | None:
     """Vision-check the best 1-2 images; a contract result when a camera is found, else None
     (or, with `negative`, a no-camera result carrying the first checked image as evidence)."""
-    miss, checked = None, 0
+    miss, checked, maybe = None, 0, None
     stem_id = re.sub(r"[^a-zA-Z0-9-]", "_", str(premise["id"]))
     for view in views[:tries]:
         try:
@@ -194,8 +194,9 @@ def check_views(premise: dict, views: list[dict], tries: int = 2,
             near = possible_result(premise["id"], seen, png, zoom, source="mapillary",
                                    captured_at=view.get("captured_at"),
                                    street_view_url=view["viewer"], heading=view["heading"])
-            if near:
-                return near
+            if near and maybe is None:  # keep looking: a later photo may confirm it
+                maybe = near
+                continue
             if negative and miss is None:
                 miss = {"type": "result", "premise_id": premise["id"], "camera_visible": False,
                         "where": "No camera seen",
@@ -213,4 +214,4 @@ def check_views(premise: dict, views: list[dict], tries: int = 2,
                 "street_view_url": view["viewer"], "heading": view["heading"]}
     if miss:
         miss["where"] = f"No camera seen (checked {checked} photo{'s' if checked != 1 else ''})"
-    return miss
+    return maybe or miss

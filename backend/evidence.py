@@ -254,9 +254,11 @@ def vision_check_tiled(png: Path, check=None, tile_check=None, max_workers: int 
         tmp.rmdir()
         if not hits:  # keep the best near miss for the "possible camera" tier
             near = [(v, t, s) for v, (_, t, s) in zip(verdicts, jobs) if tier(v) == "possible"]
-            if tier(whole) or not near:
+            best = max(near, key=lambda h: h[0]["confidence"]) if near else None
+            if not best or tier(whole) == "camera" or (
+                    tier(whole) and whole["confidence"] >= best[0]["confidence"]):
                 return whole
-            v, t, s = max(near, key=lambda h: h[0]["confidence"])
+            v, t, s = best
             return {**v, "box": remap_box(v["box"], t, s), "tile": list(t)}
         v, t, s = max(hits, key=lambda h: h[0]["confidence"])
         return {**v, "box": remap_box(v["box"], t, s), "tile": list(t)}

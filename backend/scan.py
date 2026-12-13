@@ -299,8 +299,10 @@ async def scan_with_mapillary(p: dict, pano: dict, views: list[dict], port: int 
     mly = (mly_task.exception() or mly_task.result()) if done else None
     if isinstance(walk, dict) and walk.get("camera_visible") and pano.get("source") != "mapillary":
         return walk
+    walk_cam = isinstance(walk, dict) and walk.get("camera_visible")
+    walk_maybe = isinstance(walk, dict) and walk.get("possible")
     if isinstance(mly, dict) and (mly.get("camera_visible") or not (
-            isinstance(walk, dict) and walk.get("possible"))):
+            walk_maybe or (walk_cam and mly.get("possible")))):
         return mly
     if isinstance(walk, BaseException):
         raise walk
