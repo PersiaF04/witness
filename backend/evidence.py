@@ -10,6 +10,8 @@ import time
 from pathlib import Path
 
 MAGENTA = "#d6127e"
+AMBER = "#f0a020"  # "possible camera": a near miss a human should look at
+CONFIRM_MIN, POSSIBLE_MIN = 0.7, 0.35
 # Haiku 5.5 first: the vision call sat at ~96 s on Sonnet during a slow-API dry run.
 MODELS = ("claude-haiku-5-5", "claude-sonnet-5-5")
 MAX_WIDTH, JPEG_QUALITY = 1280, 80
@@ -20,7 +22,9 @@ PROMPT = """This is a Google Street View screenshot of a building. Is a security
 (dome, bullet, PTZ or doorbell camera) clearly visible on the building? Answer ONLY with JSON:
 {"camera_visible": true|false, "confidence": 0.0-1.0,
  "box": [x0, y0, x1, y1] pixel box around the camera in this image, or null,
- "what": "short plain words, e.g. dome camera above door"}"""
+ "what": "short plain words, e.g. dome camera above door"}
+confidence is how likely it is that the thing in the box is a camera. If something might be a
+camera but you are unsure, still give its box with a low confidence (e.g. 0.4)."""
 
 
 def _load_env_key() -> str | None:
@@ -131,8 +135,30 @@ def vision_check(png: Path, prompt: str = PROMPT, band: bool | None = None) -> d
     return {**parse_verdict(""), "failed": True}
 
 
-def mark_camera(png: Path, box: list[int], zoom_path: Path) -> bool:
-    """Draw a thick magenta rounded ring around `box` in place; save a 2x zoom crop."""
+def tier(v: dict) -> str | None:
+    """'camera' (box and >= CONFIRM_MIN, camera_visible), 'possible' (box and
+    POSSIBLE_MIN <= confidence < CONFIRM_MIN) or None."""
+    conf = float(v.get("confidence") or 0)
+    if not v.get("box"):
+        return None
+    if v.get("camera_visible") and conf >= CONFIRM_MIN:
+        return "camera"
+    return "possible" if POSSIBLE_MIN <= conf < CONFIRM_MIN else None
+
+
+def possible_result(premise_id, seen: dict, png: Path, zoom: Path, **extra) -> dict | None:
+    """A 'possible camera' result: amber ring + zoom, camera_visible False. None if not a near miss."""
+    if tier(seen) != "possible" or not mark_camera(png, seen["box"], zoom, AMBER):
+        return None
+    return {"type": "result", "premise_id": premise_id, "camera_visible": False, "possible": True,
+            "where": seen.get("what") or "something camera-like", "confidence": seen["confidence"],
+            "evidence_url": f"/evidence/{png.name}", "evidence_zoom_url": f"/evidence/{zoom.name}",
+            **extra}
+
+
+def mark_camera(png: Path, box: list[int], zoom_path: Path, color: str = MAGENTA) -> bool:
+    """Draw a thick rounded ring (magenta; amber for a possible camera) around `box` in place;
+    save a 2x zoom crop."""
     try:
         from PIL import Image, ImageDraw
 
@@ -147,7 +173,7 @@ def mark_camera(png: Path, box: list[int], zoom_path: Path) -> bool:
         half_h = max(60, (y1 - y0) * 2)
         crop_box = (int(max(0, cx - half_w)), int(max(0, cy - half_h)),
                     int(min(w, cx + half_w)), int(min(h, cy + half_h)))
-        ImageDraw.Draw(img).rounded_rectangle(ring, radius=pad, outline=MAGENTA, width=6)
+        ImageDraw.Draw(img).rounded_rectangle(ring, radius=pad, outline=color, width=6)
         img.save(png)
         crop = img.crop(crop_box)
         crop.resize((crop.width * 2, crop.height * 2), Image.LANCZOS).save(zoom_path)
@@ -226,8 +252,14 @@ def vision_check_tiled(png: Path, check=None, tile_check=None, max_workers: int 
         for p, _, _ in jobs:
             p.unlink(missing_ok=True)
         tmp.rmdir()
-        if not hits:
-            return whole
+        if not hits:  # keep the best near miss for the "possible camera" tier
+            near = [(v, t, s) for v, (_, t, s) in zip(verdicts, jobs) if tier(v) == "possible"]
+            best = max(near, key=lambda h: h[0]["confidence"]) if near else None
+            if not best or tier(whole) == "camera" or (
+                    tier(whole) and whole["confidence"] >= best[0]["confidence"]):
+                return whole
+            v, t, s = best
+            return {**v, "box": remap_box(v["box"], t, s), "tile": list(t)}
         v, t, s = max(hits, key=lambda h: h[0]["confidence"])
         return {**v, "box": remap_box(v["box"], t, s), "tile": list(t)}
     except Exception as e:

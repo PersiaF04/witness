@@ -245,6 +245,11 @@ async def scan_one(premise: dict, pano: dict | None, port: int | None = None,
                                                                         "confidence": 0.0, "box": None}
     if seen.get("failed") and _evidence.FINAL_MODE:  # no answer is not a no-camera finding
         return None
+    if shot and _evidence.tier(seen) == "possible":  # near miss: amber ring, a human decides
+        near = await asyncio.to_thread(_evidence.possible_result, premise["id"], seen, evidence,
+                                       zoom, street_view_url=urls[0], heading=heading)
+        if near:
+            return near
     zoomed = bool(shot and seen["camera_visible"] and seen["box"]
                   and await asyncio.to_thread(mark_camera, evidence, seen["box"], zoom))
     if drifted:
@@ -294,7 +299,10 @@ async def scan_with_mapillary(p: dict, pano: dict, views: list[dict], port: int 
     mly = (mly_task.exception() or mly_task.result()) if done else None
     if isinstance(walk, dict) and walk.get("camera_visible") and pano.get("source") != "mapillary":
         return walk
-    if isinstance(mly, dict):
+    walk_cam = isinstance(walk, dict) and walk.get("camera_visible")
+    walk_maybe = isinstance(walk, dict) and walk.get("possible")
+    if isinstance(mly, dict) and (mly.get("camera_visible") or not (
+            walk_maybe or (walk_cam and mly.get("possible")))):
         return mly
     if isinstance(walk, BaseException):
         raise walk
@@ -340,7 +348,8 @@ async def first_verdict(tasks: list, deadline: float = RACE_DEADLINE_S,
     finally:
         for t in pending:
             t.cancel()
-    return next((results[t] for t in tasks if t in results), None)
+    ordered = [results[t] for t in tasks if t in results]  # a possible camera beats a plain no
+    return next((r for r in ordered if r.get("possible")), ordered[0] if ordered else None)
 
 
 async def direct_check(p: dict, pano: dict) -> dict | None:
@@ -358,6 +367,11 @@ async def direct_check(p: dict, pano: dict) -> dict | None:
     if seen.get("failed"):
         return None
     hit = bool(seen["camera_visible"] and seen["box"] and seen["confidence"] >= MIN_CONFIDENCE)
+    if not hit and _evidence.tier(seen) == "possible":
+        near = await asyncio.to_thread(_evidence.possible_result, p["id"], seen, evidence, zoom,
+                                       street_view_url=pano["url"], heading=pano["heading"])
+        if near:
+            return near
     zoomed = hit and await asyncio.to_thread(mark_camera, evidence, seen["box"], zoom)
     return {"type": "result", "premise_id": p["id"], "camera_visible": hit,
             "where": seen.get("what") or ("" if hit else "No camera seen in Street View"),

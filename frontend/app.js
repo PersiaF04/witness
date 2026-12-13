@@ -55,7 +55,7 @@ map.on('load', () => {
   map.addLayer({ id: 'radius-fill', type: 'fill', source: 'radius', paint: { 'fill-color': '#d6127e', 'fill-opacity': 0.1 } }, ext[0]?.id || 'w-buildings');
   map.addLayer({ id: 'radius-line', type: 'line', source: 'radius', paint: { 'line-color': '#e0904f', 'line-width': 2, 'line-dasharray': [3, 3] } });
   map.addSource('premises', { type: 'geojson', data: srcData.premises });
-  const color = ['match', ['get', 'state'], 'cam', COLORS.cam, 'no', COLORS.no, COLORS.wait];
+  const color = ['match', ['get', 'state'], 'cam', COLORS.cam, 'maybe', COLORS.maybe, 'no', COLORS.no, COLORS.wait];
   map.addLayer({ id: 'premises-3d', type: 'fill-extrusion', source: 'premises', filter: ['==', '$type', 'Polygon'],
     paint: { 'fill-extrusion-color': color, 'fill-extrusion-height': ['case', ['get', 'sel'], 20, 12], 'fill-extrusion-opacity': 0.95 } });
   // Dots draw above the extrusions so a premises inside a tall building stays visible and clickable.
@@ -104,11 +104,11 @@ function orbitOut() {
   if (!REDUCED) map.once('moveend', () => { if (S.done && gen === orbitGen) startOrbit(); });
 }
 
-const COLORS = { wait: '#a8551b', cam: '#d6127e', no: '#8a979d' };
+const COLORS = { wait: '#a8551b', cam: '#d6127e', maybe: '#f0a020', no: '#8a979d' };
 function pinState(p) {
   const r = S.results[p.id];
   if (!r) return 'wait';
-  return r.camera_visible ? 'cam' : 'no';
+  return r.camera_visible ? 'cam' : r.possible && !r.dismissed ? 'maybe' : 'no';
 }
 let pins = {}, agent = null, agentAnim = null, crashMk = [];
 function drawPremises() {
@@ -327,7 +327,7 @@ function finish(n) {
   S.step = 3; S.cameras = n;
   status(n
     ? `<span>${n === 1 ? 'A camera nearby may have filmed the crash. Its letter is ready to check.' : `${n} cameras nearby may have filmed the crash. Their letters are ready to check.`}</span><button type="button" class="go rt-next" data-letter>${n === 1 ? '1 camera found' : `${n} cameras found`} → Review letter</button>`
-    : 'No clear cameras found near the crash. Everyone nearby lists every place you could still contact — download it as a list.', { done: true });
+    : maybes().length ? `No clear cameras, but ${maybes().length} possible ${maybes().length === 1 ? 'camera is' : 'cameras are'} worth a look — check each photo under Worth a look.` : 'No clear cameras found near the crash. Everyone nearby lists every place you could still contact — download it as a list.', { done: true });
   $('go').disabled = false; $('go').textContent = 'Find footage';
   if (n && !S.sel) { const first = cams()[0]; if (first) select(first.id, false, true); }
   renderList(); counts();
@@ -335,9 +335,11 @@ function finish(n) {
 
 /* ---------- panel ---------- */
 const cams = () => S.premises.filter(p => S.results[p.id]?.camera_visible);
+// Near misses (0.35-0.7): shown for a human to judge; never lettered until promoted.
+const maybes = () => S.premises.filter(p => { const r = S.results[p.id]; return r?.possible && !r.camera_visible && !r.dismissed; });
 let scanSet = null;
 const scanned = () => scanSet || S.premises;
-function curTab() { return S.tab || (cams().length ? 'cams' : 'all'); }
+function curTab() { return S.tab || (cams().length || maybes().length ? 'cams' : 'all'); }
 function counts() {
   $('rt-n-cams').textContent = cams().length;
   $('rt-n-cams').classList.toggle('hot', cams().length > 0);
@@ -350,11 +352,12 @@ function chip(p) {
   const r = S.results[p.id];
   if (!r) return S.running ? '<span class="rt-chip wait">Checking…</span>' : '<span class="rt-chip">Not checked (time limit)</span>';
   if (r.camera_visible) return '<span class="rt-chip cam">Camera seen</span>';
+  if (r.possible && !r.dismissed) return '<span class="rt-chip maybe">Possible camera</span>';
   if (r.no_imagery) return '<span class="rt-chip">No street imagery</span>';
   if (r.skipped || r.checked === false) return '<span class="rt-chip">Not checked (time limit)</span>';
   return '<span class="rt-chip">No camera seen</span>';
 }
-const confWords = c => c == null ? '' : c >= .9 ? 'Very sure it is a camera' : c >= .7 ? 'Fairly sure it is a camera' : 'Not sure it is a camera';
+const confWords = c => c == null ? '' : c >= .9 ? 'Very sure it is a camera' : c >= .7 ? 'Fairly sure it is a camera' : c >= .5 ? 'Could be a camera' : 'Not sure it is a camera';
 function photoLine(r) {
   const src = r.source === 'mapillary' ? 'Mapillary street photo' : r.street_view_url || r.evidence_url ? 'Google Street View photo' : '';
   const when = r.captured_at ? new Date(r.captured_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short' }) : '';
@@ -381,7 +384,15 @@ function renderList() {
       ${r.confidence != null ? `<p class="rt-conf">${confWords(r.confidence)}</p>` : ''}
       ${S.approved.has(p.id) ? '<span class="tag ok">Letter approved</span> ' : ''}<button type="button" class="go rt-review" data-review="${esc(p.id)}">Review letter</button></div></div>`;
     }).join('') : `<p class="empty">${S.running ? 'Cameras will appear here as they are found.' : 'No clear cameras found. <b>Everyone nearby</b> lists places you could contact anyway.'}</p>`;
-    el.innerHTML = head + cards;
+    const mb = maybes(), worth = mb.length ? `<h3 class="rt-sub">Worth a look (${mb.length})</h3>` + mb.map(p => {
+      const r = S.results[p.id];
+      return `<div class="rt-card maybe${S.sel === p.id ? ' on' : ''}" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.name)}, show on map">
+      <button class="rt-img" data-zoom="${esc(p.id)}" title="See the full photo" aria-label="See the full street photo of ${esc(p.name)}"><img src="${esc(evidenceSrc(r.evidence_zoom_url || r.evidence_url))}" alt="Close-up of a possible camera at ${esc(p.name)}"></button>
+      <div class="rt-body"><h3>${esc(p.name)}</h3><p class="rt-addr">${esc(p.address?.full || 'Address not listed')}</p>
+      <p class="rt-where">Possible camera: ${esc(r.where || 'on the front')} · ${confWords(r.confidence)}</p>${photoLine(r)}
+      <button type="button" class="go rt-review" data-promote="${esc(p.id)}">It's a camera → draft letter</button> <button type="button" class="rt-dismiss" data-dismiss="${esc(p.id)}">Not a camera</button></div></div>`;
+    }).join('') : '';
+    el.innerHTML = head + cards + worth;
     return;
   }
   const all = S.premises.slice().sort((a, b) => (a.distance_m ?? 0) - (b.distance_m ?? 0));
@@ -482,6 +493,15 @@ $('list').addEventListener('click', e => {
   if (act) { e.stopPropagation(); $(act.dataset.act === 'csv' ? 'tab-csv' : 'printbtn')?.click(); return; }
   const z = e.target.closest('[data-zoom]');
   if (z) { e.stopPropagation(); select(z.dataset.zoom, false, true); zoom(z.dataset.zoom); return; }
+  const pm = e.target.closest('[data-promote]'), dm = e.target.closest('[data-dismiss]');
+  if (pm || dm) {
+    e.stopPropagation();
+    const id = (pm || dm).dataset[pm ? 'promote' : 'dismiss'], r = S.results[id];
+    if (r) { if (pm) { r.camera_visible = true; r.promoted = true; S.cameras++; } else r.dismissed = true; }
+    refreshPin(id); renderList(); counts();
+    if (pm) { select(id); openLetter(id); }
+    return;
+  }
   const rv = e.target.closest('[data-review]');
   if (rv) {
     e.stopPropagation(); select(rv.dataset.review);

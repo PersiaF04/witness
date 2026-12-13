@@ -218,6 +218,11 @@ dialog form{text-align:right;margin-bottom:8px}
 .rt-row .owner{font-size:14px}
 .rt-chip{flex:0 0 auto;font-size:12px;font-weight:700;line-height:1;padding:5px 8px;border-radius:4px;border:1px solid var(--line);color:var(--soft);white-space:nowrap}
 .rt-chip.cam{color:var(--mag);border-color:var(--mag)}
+.rt-chip.maybe{color:#8a5a00;border-color:#f0a020}
+.dot.amber{background:#f0a020}
+.rt-sub{margin:14px 12px 4px;font-size:15px}
+.rt-card.maybe .rt-img img{outline:3px solid #f0a020}
+.rt-dismiss{font:inherit;font-size:14px;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:none;cursor:pointer;min-height:44px;margin-top:10px}
 .rt-chip.wait{color:var(--brown);border-color:var(--brown)}
 .rt-tips .area{margin:10px 14px}
 @media(max-width:860px){

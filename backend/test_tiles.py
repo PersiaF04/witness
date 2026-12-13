@@ -61,7 +61,9 @@ class TileTest(unittest.TestCase):
             Image.new("RGB", (800, 600), "grey").save(png)
             low = {"camera_visible": True, "confidence": 0.5, "box": [1, 1, 50, 50], "what": "lamp"}
             out = vision_check_tiled(png, check=lambda p: NONE, tile_check=lambda p: low)
-            self.assertIs(out, NONE)
+            # not a confirmed camera; kept only as a "possible camera" near miss
+            self.assertLess(out["confidence"], 0.7)
+            self.assertTrue(out.get("tile"))
 
 
 if __name__ == "__main__":
