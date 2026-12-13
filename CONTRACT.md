@@ -54,3 +54,9 @@ POST /api/warmup -> {"ok":true}  (opens Maps once, clears the consent page)
 GET /api/geocode also takes "lat lng", degrees with N/S/E/W, DMS and Google Maps URLs; out of range -> 400.
 
 GET /evidence/<file>.png  -> the screenshot that shows the camera (ringed in magenta when found).
+
+GET /api/area?lat=&lng= -> {"lat","lng","bullets":[{"id","text","source":"West Kite"}]}
+   0-5 one-line bullets (traffic, crime, land_use, transit, sales), each saying where footage is likely.
+   West Kite lookup + recent sales, cached in data/cache/area-<lat4>_<lng4>.json (replays cost $0);
+   live spend capped at $2 (data/cache/area-spend.json). A category that errors or isn't covered is left out.
+   The frontend (area.js) fetches it when a scan starts; practice mode (?demo, *.vercel.app) shows nothing.
