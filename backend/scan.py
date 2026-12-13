@@ -195,7 +195,9 @@ async def scan_one(premise: dict, pano: dict | None, port: int | None = None,
                        address=(premise.get("address") or {}).get("full", ""))
     if pano.get("source") == "mapillary":
         task = task.replace("Google's own outdoor Street View", "Mapillary street-level imagery") + (
-            "\nNote: This is street-level imagery of the building; pan/zoom only.")
+            "\nNote: This is street-level imagery of the building; pan/zoom only. The page opens "
+            "on the street photo full-screen; wait for it to load. If a map fills the view with "
+            "the photo as a small thumbnail, click the thumbnail to maximise the photo.")
     stop = asyncio.Event()
     live = (asyncio.create_task(stream_frames(port, premise["id"], queue, stop, url))
             if port and queue is not None else None)

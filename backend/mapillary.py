@@ -106,9 +106,15 @@ def pick_views(images: list[dict], lat: float, lng: float, max_n: int = 3,
             "id": str(im["id"]), "url": im["thumb_2048_url"], "lat": ilat, "lng": ilng,
             "heading": round(heading, 1), "captured_at": im.get("captured_at"),
             "is_pano": bool(im.get("is_pano")), "distance_m": round(dist, 1),
-            "viewer": f"https://www.mapillary.com/app/?pKey={im['id']}"}))
+            "viewer": viewer_url(im["id"], ilat, ilng)}))
     out.sort(key=lambda t: t[0])
     return [v for _, v in out[:max_n]]
+
+
+def viewer_url(image_id, lat: float, lng: float) -> str:
+    """The Mapillary app opened on the photo itself (focus=photo), not the zoomed-out world map."""
+    return (f"https://www.mapillary.com/app/?lat={lat}&lng={lng}&z=17"
+            f"&pKey={image_id}&focus=photo")
 
 
 def find_views(lat: float, lng: float, radius_m: float = 40, max_n: int = 3,
