@@ -81,11 +81,12 @@ function buildPrintView(list, info) {
   // still live in #lettertext. __witness.sel() names the premise that textarea
   // belongs to, on either tab; .row.on is kept as a fallback for older app.js.
   const editedId = (w.sel && w.sel()) || document.querySelector('.row.on')?.dataset.id;
+  const edits = (w.edits && w.edits()) || {};
   const ta = document.getElementById('lettertext');
   const letterOpen = !document.getElementById('letter')?.hidden;
   pv.innerHTML = list.map(p => {
     const r = res[p.id] || {};
-    const body = (ta && letterOpen && editedId === p.id ? ta.value : w.letterText(p))
+    const body = (ta && letterOpen && editedId === p.id ? ta.value : (edits[p.id] ?? w.letterText(p)))
       .split('[Paralegal name]').join(info.para)
       .split('[Firm name, phone]').join(info.firm);
     return `<section class="page">

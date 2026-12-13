@@ -16,7 +16,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 /* ---------- state ---------- */
 let S = fresh();
 function fresh() {
-  return { crash: null, premises: [], byId: {}, results: {}, sel: null, approved: new Set(), running: false, done: false, demo: false, cameras: 0, step: 0, showbiz: false };
+  return { crash: null, premises: [], byId: {}, results: {}, sel: null, approved: new Set(), edits: {}, running: false, done: false, demo: false, cameras: 0, step: 0, showbiz: false };
 }
 
 /* ---------- map ---------- */
@@ -286,14 +286,19 @@ function renderLetter() {
   el.innerHTML = `<h2>Letter to ${esc(p.name)}</h2>
     <p class="prog">Letter ${list.findIndex(c => c.id === p.id) + 1} of ${list.length} — read it, change anything in the box, then press Approve.</p>
     <label class="sr" for="lettertext">Letter text, you can edit it</label>
-    <textarea id="lettertext">${esc(letterText(p))}</textarea>
+    <textarea id="lettertext">${esc(S.edits[p.id] ?? letterText(p))}</textarea>
     <div class="acts">
       <button class="go" id="approve" ${ok ? 'disabled' : ''}>${ok ? 'Letter approved' : 'Approve letter'}</button>
       <button id="approveall" ${left ? '' : 'disabled'}>${left ? `Approve all ${list.length}` : `All ${list.length} approved`}</button>
     </div>
     <p class="note">Nothing is sent from here — approving marks the letter ready to mail.</p>`;
 }
+function saveEdit() {
+  const t = $('lettertext');
+  if (t && S.sel) S.edits[S.sel] = t.value;
+}
 function select(id, fromMap) {
+  saveEdit();
   const prev = S.sel; S.sel = id;
   if (prev) refreshPin(prev);
   refreshPin(id);
@@ -332,7 +337,7 @@ $('list').addEventListener('click', e => {
   const z = e.target.closest('[data-zoom]');
   if (z) { e.stopPropagation(); select(z.dataset.zoom); zoom(z.dataset.zoom); return; }
   const ap = e.target.closest('[data-approve]');
-  if (ap) { e.stopPropagation(); select(ap.dataset.approve); S.approved.add(ap.dataset.approve); afterApprove(); return; }
+  if (ap) { e.stopPropagation(); saveEdit(); select(ap.dataset.approve); S.approved.add(ap.dataset.approve); afterApprove(); return; }
   if (e.target.closest('a')) return;
   const row = e.target.closest('[data-id]');
   if (!row) return;
@@ -352,8 +357,8 @@ function afterApprove() {
     : 'All letters approved — that is everything. Nothing is sent from here.', { done: !left });
 }
 $('letter').addEventListener('click', e => {
-  if (e.target.id === 'approve') { S.approved.add(S.sel); }
-  else if (e.target.id === 'approveall') { cams().forEach(c => S.approved.add(c.id)); }
+  if (e.target.id === 'approve') { saveEdit(); S.approved.add(S.sel); }
+  else if (e.target.id === 'approveall') { saveEdit(); cams().forEach(c => S.approved.add(c.id)); }
   else return;
   afterApprove();
 });
@@ -534,6 +539,7 @@ window.__witness = {
   cameras: cams,
   byId: () => S.byId,
   sel: () => S.sel,
+  edits: () => S.edits,
   letterText
 };
 renderList(); counts(); loadPresets();
