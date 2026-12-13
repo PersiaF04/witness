@@ -1,0 +1,36 @@
+/* Print lane: loaded with media="print", so these rules only apply on paper.
+   The @media screen block is a safety net if the sheet is ever loaded for screen. */
+@media screen {
+  #printview { display: none !important; }
+}
+
+@page { margin: 20mm; }
+
+@media print {
+  body > * { display: none !important; }
+  body > #printview { display: block !important; }
+
+  #printview { color: #000; background: #fff; }
+
+  #printview .page {
+    page-break-after: always;
+    break-after: page;
+    font: 12pt/1.6 Georgia, 'Times New Roman', serif;
+    color: #000;
+  }
+  #printview .page:last-child { page-break-after: auto; break-after: auto; }
+
+  #printview .phead {
+    font: 9pt/1.4 Overpass, Arial, sans-serif;
+    border-bottom: 1pt solid #000;
+    padding-bottom: 6pt;
+    margin-bottom: 14pt;
+  }
+  #printview .lbody { white-space: pre-wrap; }
+  #printview .pfoot {
+    font: 9pt/1.4 Overpass, Arial, sans-serif;
+    border-top: 1pt solid #000;
+    padding-top: 6pt;
+    margin-top: 18pt;
+  }
+}
