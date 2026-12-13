@@ -407,7 +407,8 @@ async function run(q) {
   const limit = 8;
   scanSet = premises.slice(0, limit);
   try {
-    await scanStream({ lat: crash.lat, lng: crash.lng, premises, limit }, ev => {
+    const final = !PRESETS.some(c => Math.abs(c.lat - crash.lat) < 1e-4 && Math.abs(c.lng - crash.lng) < 1e-4);
+    await scanStream({ lat: crash.lat, lng: crash.lng, premises, limit, final }, ev => {
       if (ev.type === 'result' && S.tab === 'biz' && ev.camera_visible && !cams().length) { S.tab = 'cam'; tabs(); }
       onEvent(ev);
     });
