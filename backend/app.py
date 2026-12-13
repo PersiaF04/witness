@@ -35,8 +35,12 @@ def crashes():
 
 @app.get("/api/geocode")
 async def geocode(q: str):
+    from backend.coords import CoordError
+
     try:
         return await _places().geocode(q)
+    except CoordError as e:
+        raise HTTPException(400, str(e)) from e
     except Exception as e:
         raise HTTPException(404, f"Could not find that place: {e}") from e
 
@@ -83,7 +87,11 @@ async def scan(request: Request):
     body = await request.json()
     crash = {"lat": float(body["lat"]), "lng": float(body["lng"])}
     premises = body.get("premises") or []
-    limit = int(body.get("limit", 8))
+    limit, parallel = int(body.get("limit", 8)), 2
+    if body.get("final"):  # live final: unseen coordinate, keep it quick and sure
+        premises = [p for p in premises
+                    if (p.get("address") or {}).get("full") or p.get("name")]
+        limit, parallel = min(limit, 6), 3
 
     cached = None if body.get("fresh") and not body.get("replay") else cache.get_scan(crash["lat"], crash["lng"])
     want = min(limit, len(premises)) if premises else None
@@ -100,13 +108,22 @@ async def scan(request: Request):
                 yield f"data: {json.dumps({**ev, 'replay': True})}\n\n"
             return
         seen: list[dict] = []
-        async for ev in scanner.scan(crash, premises, limit=limit):
+        async for ev in scanner.scan(crash, premises, limit=limit, parallel=parallel):
             seen.append(ev)
             yield f"data: {json.dumps(ev)}\n\n"
         cache.put_scan(crash["lat"], crash["lng"], seen)
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.post("/api/warmup")
+async def warmup():
+    """Open Maps once and clear the consent page so the first live run doesn't stall."""
+    try:
+        return {"ok": await scanner.warmup()}
+    except Exception as e:  # a failed warm-up must not look like a crash
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
 
 app.mount("/evidence", StaticFiles(directory=str(scanner.EVIDENCE_DIR)), name="evidence")

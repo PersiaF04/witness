@@ -21,5 +21,8 @@ POST /api/scan  body {"lat":..,"lng":..,"premises":[<premise objects from above>
    image both see a camera, confidence (the lower of the two) >= 0.7, and an evidence image exists.
    When the vision check boxes the camera, evidence_url has a magenta (#d6127e) ring around it and
    evidence_zoom_url is a 2x crop around the camera; otherwise evidence_zoom_url is null.
+   Optional "final": true -> 6 nearest named/addressed premises, 3 at once; >90 s per premises -> "Took too long, skipped".
+POST /api/warmup -> {"ok":true}  (opens Maps once, clears the consent page)
+GET /api/geocode also takes "lat lng", degrees with N/S/E/W, DMS and Google Maps URLs; out of range -> 400.
 
 GET /evidence/<file>.png  -> the screenshot that shows the camera (ringed in magenta when found).

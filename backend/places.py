@@ -69,9 +69,11 @@ async def _nominatim_get(client: httpx.AsyncClient, path: str, params: dict) -> 
 
 
 async def geocode(q: str) -> dict:
-    m = _LATLNG.match(q or "")
-    if m:
-        lat, lng = float(m.group(1)), float(m.group(2))
+    from backend.coords import parse_coords  # raises CoordError when out of range
+
+    pair = parse_coords(q)
+    if pair:
+        lat, lng = pair
         return {"lat": lat, "lng": lng, "label": f"{lat:.6f}, {lng:.6f}"}
     async with httpx.AsyncClient() as client:
         data = await _nominatim_get(

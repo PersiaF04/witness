@@ -28,6 +28,12 @@ uvicorn backend.app:app --port 8787
 Open http://127.0.0.1:8787, type a crash address or `lat, lng`, press
 **Find footage**. `frontend/mock.html` shows the same flow on sample data.
 
+### Before the final
+
+- Start the server, then run `curl -X POST http://127.0.0.1:8787/api/warmup` once: it opens headless Chrome on Google Maps and clears the consent page, so the first live run doesn't stall on a cold browser.
+- Paste the coordinate as given: `30.2496, -97.7494`, `30.2496° N, 97.7494° W`, DMS (`30°14'58.6"N 97°44'57.8"W`) or a Google Maps link all work.
+- A coordinate that isn't one of the five samples runs in final mode: the 6 nearest named or addressed premises, 3 at once, and any premises taking over 90 s is skipped so the walk always finishes.
+
 ## Architecture
 
 ![Hand-drawn architecture in four bands. Band 1, Paralegal (browser): types the crash address, watches the map, presses Approve; an arrow labelled "crash address" goes down to band 2, Witness API (FastAPI), which finds the crash, lists premises within 100 m and streams the camera hunt. Three arrows fan out into band 3: "who is nearby?" to List 1, OpenStreetMap + Nominatim; "how to reach them?" to Contacts, business websites + Claude web search (sourced); "who has a camera?" to List 2, AutoCua walks Street View + Claude vision check. Arrows labelled "mailing address", "phone, email" and "only confidence >= 0.7 with a picture" lead into band 4, What the firm gets: evidence images + preservation letters, one Approve each.](docs/architecture/overview.svg)

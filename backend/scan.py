@@ -181,6 +181,27 @@ async def scan_one(premise: dict, crash: dict) -> dict:
     }
 
 
+PREMISE_TIMEOUT_S = 90
+
+
+async def warmup() -> bool:
+    """Open headless Chrome on Google Maps once and press "Reject all" if the consent page shows."""
+    from playwright.async_api import async_playwright
+
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(channel="chrome", headless=True)
+        try:
+            page = await browser.new_page()
+            await page.goto("https://www.google.com/maps", wait_until="domcontentloaded", timeout=30000)
+            btn = page.get_by_role("button", name="Reject all")
+            if await btn.count():
+                await btn.first.click()
+                await page.wait_for_timeout(1500)
+        finally:
+            await browser.close()
+    return True
+
+
 async def scan(crash: dict, premises: list[dict], limit: int = 8, parallel: int = 2):
     """Yield contract events. Nearest premises first; `parallel` agents at once."""
     todo = sorted(premises, key=lambda p: p.get("distance_m", 0))[:limit]
@@ -195,7 +216,11 @@ async def scan(crash: dict, premises: list[dict], limit: int = 8, parallel: int 
                              "heading": round(heading), "index": i + 1, "total": len(todo),
                              "name": p.get("name"), "step": "Opening Street View"})
             try:
-                await queue.put(await scan_one(p, crash))
+                await queue.put(await asyncio.wait_for(scan_one(p, crash), PREMISE_TIMEOUT_S))
+            except asyncio.TimeoutError:  # the walk always moves on
+                await queue.put({"type": "result", "premise_id": p["id"], "camera_visible": False,
+                                 "where": "Took too long, skipped", "confidence": 0.0,
+                                 "evidence_url": None})
             except Exception as e:  # one bad premises must not stop the walk
                 await queue.put({"type": "result", "premise_id": p["id"], "camera_visible": False,
                                  "where": f"Could not check: {type(e).__name__}", "confidence": 0.0,
