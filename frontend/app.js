@@ -16,7 +16,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 /* ---------- state ---------- */
 let S = fresh();
 function fresh() {
-  return { crash: null, premises: [], byId: {}, results: {}, sel: null, approved: new Set(), edits: {}, running: false, done: false, demo: false, cameras: 0, step: 0, showbiz: false, frames: {}, aviewId: null, aviewSel: null, aviewLatest: null, aviewUntil: 0 };
+  return { crash: null, premises: [], byId: {}, results: {}, sel: null, approved: new Set(), edits: {}, running: false, done: false, demo: false, cameras: 0, step: 0, showbiz: false, frames: {}, aviewId: null, aviewSel: null, aviewLatest: null, aviewUntil: 0, aviewFlash: 0 };
 }
 
 /* ---------- map ---------- */
@@ -197,7 +197,9 @@ function flashFound(r) {
   if (img) $('aviewimg').src = img;
   $('aviewname').textContent = 'Camera found' + (name ? ' at ' + name : '');
   S.aviewUntil = Date.now() + 2000;
+  const st = S, tok = ++S.aviewFlash;
   setTimeout(() => {
+    if (st !== S || tok !== S.aviewFlash) return;
     el.classList.remove('found');
     S.aviewUntil = 0;
     if (S.done) { el.hidden = true; return; }
