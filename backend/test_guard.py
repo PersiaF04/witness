@@ -13,7 +13,9 @@ class Req:
 
 
 @pytest.fixture(autouse=True)
-def _clean():
+def _clean(monkeypatch):
+    monkeypatch.setenv("WITNESS_PUBLIC_SCAN_LIMIT", "6")
+    monkeypatch.setenv("WITNESS_PUBLIC_SCAN_LIMIT_PER_IP", "2")
     guard.reset()
     yield
     guard.reset()
@@ -40,6 +42,13 @@ def test_global_cap_is_six_an_hour():
         guard.check(Req(f"2.2.2.{i // 2}"), 1.0 + i, 2.0, False, now=0)
     with pytest.raises(HTTPException):
         guard.check(Req("3.3.3.3"), 9.0, 2.0, False, now=1)
+
+
+def test_unset_or_zero_means_unlimited(monkeypatch):
+    monkeypatch.delenv("WITNESS_PUBLIC_SCAN_LIMIT")
+    monkeypatch.setenv("WITNESS_PUBLIC_SCAN_LIMIT_PER_IP", "0")
+    for i in range(20):
+        guard.check(Req("1.1.1.1"), 1.0 + i, 2.0, False, now=0)
 
 
 def test_forwarded_for_counts_as_tunnelled():
