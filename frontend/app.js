@@ -1,0 +1,470 @@
+/* Witness frontend: plain JS, no build step. API contract: ../CONTRACT.md */
+(() => {
+'use strict';
+
+const params = new URLSearchParams(location.search);
+const FORCE_DEMO = params.has('demo');
+// Served by the backend at "/", so the API is same-origin. When opened from disk, try the default backend port.
+const API = params.get('api') || (location.protocol === 'file:' ? 'http://127.0.0.1:8787' : '');
+const RADIUS = 100;
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- state ---------- */
+let S = fresh();
+function fresh() {
+  return { crash: null, premises: [], byId: {}, results: {}, tab: 'cam', sel: null, approved: new Set(), running: false, done: false, demo: false, cameras: 0 };
+}
+
+/* ---------- map ---------- */
+const map = L.map('map', { zoomControl: true, attributionControl: true }).setView([39.5, -98.35], 4);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
+}).addTo(map);
+const layer = L.layerGroup().addTo(map);
+let pins = {}, agent = null, agentAnim = null;
+
+const COLORS = { wait: '#a8551b', cam: '#d6127e', no: '#8a979d' };
+function pinStyle(state, on) {
+  return { radius: on ? 12 : 9, color: '#fff', weight: 3, fillColor: COLORS[state], fillOpacity: 1 };
+}
+function pinState(p) {
+  const r = S.results[p.id];
+  if (!r) return 'wait';
+  return r.camera_visible ? 'cam' : 'no';
+}
+function refreshPin(id) {
+  const p = S.byId[id], m = pins[id];
+  if (!p || !m) return;
+  m.setStyle(pinStyle(pinState(p), S.sel === id));
+  if (pinState(p) === 'cam') m.bringToFront();
+}
+
+function drawCrash() {
+  layer.clearLayers(); pins = {}; agent = null;
+  const c = [S.crash.lat, S.crash.lng];
+  L.circle(c, { radius: RADIUS, color: '#a8551b', weight: 2, dashArray: '6 6', fillColor: '#bfe3ee', fillOpacity: 0.3, interactive: false }).addTo(layer);
+  L.marker(c, {
+    icon: L.divIcon({ className: '', html: '<div class="crash-x">&times;<span>Crash</span></div>', iconSize: [60, 50], iconAnchor: [30, 18] }),
+    keyboard: false, interactive: false, zIndexOffset: 1000
+  }).addTo(layer);
+  const label = L.latLng(c).toBounds(RADIUS * 2);
+  L.marker([label.getNorth(), c[1]], {
+    icon: L.divIcon({ className: '', html: '<div style="color:#a8551b;font:700 13px Overpass,sans-serif;transform:translate(-50%,-110%);white-space:nowrap">100 m</div>', iconSize: [0, 0] }),
+    interactive: false, keyboard: false
+  }).addTo(layer);
+}
+function drawPins() {
+  for (const p of S.premises) {
+    const m = L.circleMarker([p.lat, p.lng], pinStyle('wait', false)).addTo(layer);
+    m.bindTooltip(p.name, { direction: 'top', offset: [0, -8] });
+    m.on('click', () => select(p.id, true));
+    pins[p.id] = m;
+  }
+}
+
+function moveAgent(lat, lng) {
+  const to = L.latLng(lat, lng);
+  if (!agent) {
+    agent = L.marker(to, {
+      icon: L.divIcon({ className: 'agent-icon', html: '<div class="agent"><span class="ring"></span><span class="core"></span><span class="lab">walking</span></div>', iconSize: [24, 24], iconAnchor: [12, 12] }),
+      interactive: false, keyboard: false, zIndexOffset: 2000
+    }).addTo(layer);
+    return;
+  }
+  if (agentAnim) cancelAnimationFrame(agentAnim);
+  const from = agent.getLatLng();
+  if (REDUCED) { agent.setLatLng(to); return; }
+  const t0 = performance.now(), dur = 1000;
+  const step = now => {
+    const k = Math.min(1, (now - t0) / dur), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    agent.setLatLng([from.lat + (to.lat - from.lat) * e, from.lng + (to.lng - from.lng) * e]);
+    if (k < 1) agentAnim = requestAnimationFrame(step);
+  };
+  agentAnim = requestAnimationFrame(step);
+}
+function hideAgent() { if (agent) { layer.removeLayer(agent); agent = null; } }
+
+/* ---------- status line ---------- */
+function status(html, opts = {}) {
+  const el = $('status');
+  el.classList.toggle('done', !!opts.done);
+  el.innerHTML = (opts.busy ? '<i class="pulse" aria-hidden="true"></i>' : '') + html + (S.demo ? ' <span class="note">(practice run with made-up places)</span>' : '');
+}
+
+/* ---------- API ---------- */
+async function getJSON(path) {
+  const r = await fetch(API + path, { headers: { Accept: 'application/json' } });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+async function scanStream(body, onEvent) {
+  const r = await fetch(API + '/api/scan', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(body)
+  });
+  if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).replace(/\r$/, ''); buf = buf.slice(i + 1);
+      if (!line.startsWith('data:')) continue;
+      const data = line.slice(5).trim();
+      if (!data) continue;
+      try { onEvent(JSON.parse(data)); } catch (e) { console.warn('bad event', data, e); }
+    }
+  }
+  const tail = buf.trim();
+  if (tail.startsWith('data:')) { try { onEvent(JSON.parse(tail.slice(5).trim())); } catch {} }
+}
+const evidenceSrc = u => !u ? null : /^(data:|https?:)/.test(u) ? u : API + u;
+
+/* ---------- event handling (shared by live + demo) ---------- */
+let scanTotal = 0, scanIdx = 0;
+function onEvent(ev) {
+  if (ev.type === 'start') {
+    scanTotal = ev.total || S.premises.length; scanIdx = 0;
+    status(`Walking the street to look for cameras at ${scanTotal} places…`, { busy: true });
+  } else if (ev.type === 'walking') {
+    const p = S.byId[ev.premise_id];
+    if (p && p._seen !== true) { p._seen = true; scanIdx++; }
+    if (ev.total) scanTotal = ev.total;
+    const n = ev.index != null ? ev.index : scanIdx;
+    moveAgent(ev.lat ?? p?.lat, ev.lng ?? p?.lng);
+    const name = ev.name || (p ? p.name : 'the next place');
+    status(`Looking at <b>${esc(name)}</b> from the street, ${Math.max(n, 1)} of ${scanTotal}`, { busy: true });
+  } else if (ev.type === 'result') {
+    S.results[ev.premise_id] = ev;
+    if (ev.camera_visible) S.cameras++;
+    refreshPin(ev.premise_id);
+    renderList(); counts();
+  } else if (ev.type === 'done') {
+    finish(ev.cameras ?? S.cameras);
+  } else if (ev.type === 'error') {
+    status(esc(ev.message || 'Something went wrong while looking.'));
+  }
+}
+function finish(n) {
+  if (S.done) return;
+  S.done = true; S.running = false; hideAgent();
+  // Anything never looked at counts as skipped.
+  for (const p of scanned()) if (!S.results[p.id]) { S.results[p.id] = { premise_id: p.id, camera_visible: false, skipped: true }; refreshPin(p.id); }
+  const places = n === 1 ? '1 place has' : `${n} places have`;
+  const letters = n === 1 ? '1 letter ready' : `${n} letters ready`;
+  status(n ? `${places} a camera. ${letters}. Pick a camera in the list to read its letter.` : 'No clear cameras found near the crash.', { done: true });
+  $('go').disabled = false; $('go').textContent = 'Find footage';
+  if (n && !S.sel) { const first = cams()[0]; if (first) select(first.id, false); }
+  S.tab = n ? 'cam' : S.tab; tabs(); renderList(); counts();
+}
+
+/* ---------- panel ---------- */
+const cams = () => S.premises.filter(p => S.results[p.id]?.camera_visible);
+let scanSet = null;
+const scanned = () => scanSet || S.premises;
+function counts() {
+  $('ncam').textContent = cams().length;
+  $('nbiz').textContent = S.premises.length;
+}
+function tabs() {
+  document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === S.tab)));
+}
+function lookLabel(p) {
+  const r = S.results[p.id];
+  if (!r) return S.running ? '<span class="tag wait">Not looked at yet</span>' : '';
+  if (r.camera_visible) return '<span class="tag cam">Clear camera</span>';
+  if (r.skipped) return '<span class="tag no">Not looked at</span>';
+  if ((r.confidence ?? 0) > 0.2) return '<span class="tag no">Not sure, skipped</span>';
+  return '<span class="tag no">No camera seen</span>';
+}
+function renderList() {
+  const el = $('list');
+  if (!S.premises.length) {
+    el.innerHTML = `<p class="empty">${S.crash ? 'No businesses found within 100 m.' : 'Results will show here.'}</p>`;
+    return;
+  }
+  if (S.tab === 'cam') {
+    const list = cams();
+    if (!list.length) {
+      el.innerHTML = `<p class="empty">${S.running ? 'Cameras will appear here as they are found.' : 'No clear cameras found.'}</p>`;
+      return;
+    }
+    el.innerHTML = list.map(p => {
+      const r = S.results[p.id];
+      return `<div class="row${S.sel === p.id ? ' on' : ''}" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.name)}, open letter">
+        <button class="thumb" data-zoom="${esc(p.id)}" aria-label="Enlarge street photo of ${esc(p.name)}"><img src="${esc(evidenceSrc(r.evidence_url))}" alt="Street view of ${esc(p.name)} showing the camera"></button>
+        <div><h3>${esc(p.name)}</h3><p>${esc(p.address?.full || '')}</p>
+        <p class="where"><span class="tag cam">Camera:</span> ${esc(r.where || 'seen on the front')}</p>
+        ${S.approved.has(p.id) ? '<span class="tag ok">Letter approved</span>' : ''}</div></div>`;
+    }).join('');
+  } else {
+    const list = [...S.premises].sort((a, b) => (a.distance_m ?? 0) - (b.distance_m ?? 0));
+    el.innerHTML = list.map(p => `<div class="row nothumb" data-id="${esc(p.id)}">
+      <div><h3>${esc(p.name)}</h3>
+      <p>${esc(p.address?.full || 'Address not listed')}${p.distance_m != null ? ` · ${Math.round(p.distance_m)} m from the crash` : ''}</p>
+      <p>${p.phone ? `<a href="tel:${esc(p.phone.replace(/[^+\d]/g, ''))}">${esc(p.phone)}</a>` : 'No phone listed'}</p>
+      <p>${p.website ? `<a href="${esc(p.website)}" target="_blank" rel="noopener">${esc(p.website.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : 'No website listed'}</p>
+      ${lookLabel(p)}</div></div>`).join('');
+  }
+}
+
+function crashWhere() { return S.crash?.label || `${S.crash.lat.toFixed(5)}, ${S.crash.lng.toFixed(5)}`; }
+function letterText(p) {
+  const r = S.results[p.id];
+  const today = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  return `${today}
+
+${p.name}
+${p.address?.line || ''}
+${[p.address?.city, p.address?.state].filter(Boolean).join(', ')} ${p.address?.zip || ''}
+
+Re: Request to preserve video footage
+
+To the owner or manager:
+
+Our firm represents a person injured in a motor vehicle collision near your premises, at ${crashWhere()}.
+
+A security camera at your property (${(r.where || 'on the front of the building').replace(/\.$/, '')}) may have recorded the collision or the moments before it. We ask that you keep all video from that camera, and any other camera facing the street, for the date and time of the collision, and that you do not delete or record over it.
+
+Many systems overwrite footage within days, so please act now. We will pay any reasonable cost of making a copy. Please contact our office to arrange this.
+
+Thank you for your help.
+
+Sincerely,
+
+[Paralegal name]
+[Firm name, phone]`;
+}
+function renderLetter() {
+  const el = $('letter');
+  const p = S.byId[S.sel];
+  if (!p || !S.results[p.id]?.camera_visible) { el.hidden = true; return; }
+  el.hidden = false;
+  const ok = S.approved.has(p.id);
+  const left = cams().filter(c => !S.approved.has(c.id)).length;
+  el.innerHTML = `<h2>Letter to ${esc(p.name)}</h2>
+    <label class="sr" for="lettertext">Letter text, you can edit it</label>
+    <textarea id="lettertext">${esc(letterText(p))}</textarea>
+    <div class="acts">
+      <button class="go" id="approve" ${ok ? 'disabled' : ''}>${ok ? 'Letter approved' : 'Approve letter'}</button>
+      <button id="approveall" ${left ? '' : 'disabled'}>${left ? `Approve all ${cams().length}` : `All ${cams().length} approved`}</button>
+    </div>
+    <p class="note">Nothing is posted from this demo.</p>`;
+}
+function select(id, fromMap) {
+  const prev = S.sel; S.sel = id;
+  if (prev) refreshPin(prev);
+  refreshPin(id);
+  const p = S.byId[id];
+  if (p && fromMap) {
+    const isCam = S.results[id]?.camera_visible;
+    if (S.tab === 'cam' && !isCam) { S.tab = 'biz'; tabs(); }
+  }
+  if (p && pins[id]) pins[id].openTooltip();
+  renderList(); renderLetter();
+  const row = document.querySelector(`.row[data-id="${CSS.escape(id)}"]`);
+  if (row && fromMap) row.scrollIntoView({ block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' });
+}
+
+/* ---------- zoom dialog ---------- */
+function zoom(id) {
+  const p = S.byId[id], r = S.results[id];
+  if (!p || !r) return;
+  $('zoomimg').src = evidenceSrc(r.evidence_url);
+  $('zoomimg').alt = `Street view of ${p.name} showing the camera`;
+  $('zoomcap').innerHTML = `<b>${esc(p.name)}</b>. ${esc(r.where || '')}`;
+  const d = $('zoom');
+  if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+}
+
+/* ---------- events ---------- */
+document.querySelector('.tabs').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  S.tab = b.dataset.t; tabs(); renderList();
+});
+$('list').addEventListener('click', e => {
+  const z = e.target.closest('[data-zoom]');
+  if (z) { e.stopPropagation(); select(z.dataset.zoom); zoom(z.dataset.zoom); return; }
+  if (e.target.closest('a')) return;
+  const row = e.target.closest('.row[data-id]');
+  if (!row) return;
+  const id = row.dataset.id;
+  select(id);
+  const p = S.byId[id];
+  if (p) map.panTo([p.lat, p.lng], { animate: !REDUCED });
+});
+$('list').addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('row')) { e.preventDefault(); select(e.target.dataset.id); }
+});
+$('letter').addEventListener('click', e => {
+  if (e.target.id === 'approve') { S.approved.add(S.sel); }
+  else if (e.target.id === 'approveall') { cams().forEach(c => S.approved.add(c.id)); }
+  else return;
+  renderList(); renderLetter();
+});
+$('zoom').addEventListener('click', e => { if (e.target === $('zoom')) $('zoom').close(); });
+
+$('f').addEventListener('submit', e => {
+  e.preventDefault();
+  if (S.running) return;
+  const q = $('addr').value.trim();
+  if (!q) { status('Please type the crash address or coordinates first.'); $('addr').focus(); return; }
+  run(q);
+});
+
+/* ---------- main flow ---------- */
+function reset() {
+  S = fresh(); scanSet = null; scanTotal = 0; scanIdx = 0;
+  layer.clearLayers(); pins = {}; agent = null;
+  $('letter').hidden = true; tabs(); counts(); renderList();
+}
+function begin(crash, premises) {
+  S.crash = crash;
+  S.premises = premises; S.byId = Object.fromEntries(premises.map(p => [p.id, p]));
+  drawCrash();
+  map.flyTo([crash.lat, crash.lng], 18, { duration: REDUCED ? 0 : 1.2 });
+  drawPins(); counts();
+  $('legend').hidden = false;
+}
+
+async function run(q) {
+  reset();
+  S.running = true;
+  const go = $('go'); go.disabled = true; go.textContent = 'Looking…';
+  if (FORCE_DEMO) return runDemo(q);
+
+  status('Finding the crash on the map…', { busy: true });
+  let crash, premises;
+  try {
+    const g = await getJSON('/api/geocode?q=' + encodeURIComponent(q));
+    crash = { lat: +g.lat, lng: +g.lng, label: g.label || q };
+    S.crash = crash; drawCrash();
+    map.flyTo([crash.lat, crash.lng], 18, { duration: REDUCED ? 0 : 1.2 });
+    status('Finding businesses within 100 m…', { busy: true });
+    const b = await getJSON(`/api/businesses?lat=${crash.lat}&lng=${crash.lng}&radius=${RADIUS}`);
+    premises = b.premises || [];
+  } catch (err) {
+    console.warn('Backend not reachable, showing practice run', err);
+    return runDemo(q, true);
+  }
+  begin(crash, premises);
+  S.tab = 'biz'; tabs(); renderList();
+  if (!premises.length) { finish(0); return; }
+  status(`Found ${premises.length} businesses near the crash. Now looking for cameras…`, { busy: true });
+  const limit = 8;
+  scanSet = premises.slice(0, limit);
+  try {
+    await scanStream({ lat: crash.lat, lng: crash.lng, premises, limit }, ev => {
+      if (ev.type === 'result' && S.tab === 'biz' && ev.camera_visible && !cams().length) { S.tab = 'cam'; tabs(); }
+      onEvent(ev);
+    });
+  } catch (err) {
+    console.warn('Scan stopped', err);
+  }
+  if (!S.done) finish(S.cameras);
+}
+
+/* ---------- demo mode: scripted replay ---------- */
+function streetSvg(name, where, cam, seed) {
+  const hue = [28, 200, 12, 160, 45, 260, 90, 330][seed % 8];
+  const camEl = cam ? `<rect x="520" y="118" width="44" height="22" rx="6" fill="#1b1b1b"/><rect x="556" y="124" width="16" height="10" rx="3" fill="#333"/><circle cx="545" cy="129" r="46" fill="none" stroke="#d6127e" stroke-width="6"/><text x="600" y="100" font-size="22" font-weight="800" fill="#d6127e" font-family="sans-serif">camera</text>` : '';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520"><rect width="800" height="520" fill="#bfe3ee"/><rect x="60" y="90" width="680" height="330" fill="hsl(${hue},35%,82%)"/><rect x="60" y="80" width="680" height="24" fill="hsl(${hue},30%,45%)"/><rect x="110" y="250" width="110" height="170" fill="#6b4a2b"/><rect x="270" y="200" width="200" height="120" fill="#9fc3cf" stroke="#fff" stroke-width="6"/><rect x="510" y="200" width="180" height="120" fill="#9fc3cf" stroke="#fff" stroke-width="6"/><rect x="60" y="150" width="680" height="34" fill="hsl(${hue},45%,38%)"/><text x="400" y="174" font-size="22" font-weight="700" text-anchor="middle" fill="#fff" font-family="sans-serif">${esc(name).toUpperCase()}</text><rect y="420" width="800" height="100" fill="#8d8d86"/><rect y="466" width="800" height="6" fill="#e9e1cf"/>${camEl}<text x="16" y="508" font-size="16" fill="#fff" font-family="sans-serif">Practice image, not a real photo</text></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+const DEMO_CRASH = { lat: 30.2496, lng: -97.7494, label: 'South Congress Ave, Austin, TX 78704' };
+// Made-up businesses for the practice run (not real premises).
+const DEMO = [
+  ['Congress Avenue Fuel', '1500 S Congress Ave', 0.00030, 0.00042, '(512) 555-0142', 'https://example.com/congressfuel', 0.94, 'Dome camera above the pump canopy, facing the road'],
+  ['SoCo Liquor', '1512 S Congress Ave', -0.00022, -0.00050, '(512) 555-0188', null, 0.88, 'Camera over the front door, pointed at the junction'],
+  ['Bluebonnet Dry Cleaners', '1530 S Congress Ave', -0.00040, 0.00060, '(512) 555-0161', null, 0.42, 'A shape on the wall, too unclear to say'],
+  ['Taqueria del Sur', '1525 S Congress Ave', 0.00052, -0.00020, '(512) 555-0107', 'https://example.com/taqueriadelsur', 0.81, 'Camera under the awning, west corner, faces the street'],
+  ['Riverside Dental', '402 W Monroe St', 0.00070, 0.00012, '(512) 555-0119', 'https://example.com/riversidedental', 0.05, ''],
+  ['Pecan Street Books', '1490 S Congress Ave', -0.00058, -0.00012, '(512) 555-0133', null, 0.77, 'Camera on the building corner, looking down South Congress'],
+  ['Corner Bean Cafe', '318 W Monroe St', 0.00012, -0.00078, null, 'https://example.com/cornerbean', 0.1, ''],
+  ['SoCo Laundromat', '1540 S Congress Ave', -0.00010, 0.00082, '(512) 555-0175', null, 0.5, 'Something round by the sign, not clear enough']
+];
+function demoPremises(crash) {
+  return DEMO.map(([name, line, dlat, dlng, phone, website], i) => {
+    const lat = crash.lat + dlat, lng = crash.lng + dlng;
+    return {
+      id: 'demo-' + i, name, kind: 'business', lat, lng,
+      distance_m: Math.round(L.latLng(crash.lat, crash.lng).distanceTo([lat, lng])),
+      address: { line, city: 'Austin', state: 'TX', zip: '78704', full: `${line}, Austin, TX 78704` },
+      phone, website, email: null, sources: ['openstreetmap']
+    };
+  });
+}
+async function runDemo(q, fellBack) {
+  S.demo = true;
+  // Use real coordinates when the user typed "lat, lng", otherwise the built-in Austin crash.
+  const m = q && q.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+  const crash = m ? { lat: +m[1], lng: +m[2], label: `${(+m[1]).toFixed(5)}, ${(+m[2]).toFixed(5)}` } : DEMO_CRASH;
+  const note = fellBack ? 'The live service is not reachable, so this is a practice run. ' : 'Practice run. ';
+  status(note + 'Finding the crash on the map…', { busy: true });
+  await sleep(900);
+  const premises = demoPremises(crash);
+  begin(crash, premises);
+  S.tab = 'biz'; tabs(); renderList();
+  status(`${note}Found ${premises.length} businesses within 100 m. Now looking for cameras…`, { busy: true });
+  await sleep(1500);
+  const gap = 1500;
+  onEvent({ type: 'start', total: premises.length });
+  for (let i = 0; i < premises.length; i++) {
+    const p = premises[i], d = DEMO[i];
+    onEvent({ type: 'walking', premise_id: p.id, name: p.name, index: i + 1, total: premises.length, lat: p.lat, lng: p.lng, heading: 0, step: 'Opening Street View' });
+    await sleep(gap);
+    const cam = d[6] >= 0.7;
+    if (cam && S.tab === 'biz' && !cams().length) { S.tab = 'cam'; tabs(); }
+    onEvent({ type: 'result', premise_id: p.id, camera_visible: cam, where: d[7], confidence: d[6], evidence_url: cam ? streetSvg(p.name, d[7], true, i) : null });
+    await sleep(350);
+  }
+  onEvent({ type: 'done', cameras: cams().length });
+}
+
+/* ---------- preset crash locations ---------- */
+const PRESETS = [
+  { area: 'Austin · South Congress', lat: 30.2496, lng: -97.7494, label: 'South Congress Ave, Austin, TX' },
+  { area: 'Phoenix · Camelback', lat: 33.5093, lng: -112.0475, label: 'Camelback Rd & 16th St, Phoenix, AZ' },
+  { area: 'Atlanta · Midtown', lat: 33.7815, lng: -84.3836, label: 'Peachtree St, Midtown Atlanta, GA' },
+  { area: 'Houston · Heights', lat: 29.7966, lng: -95.3985, label: 'W 14th St, Houston Heights, TX' },
+  { area: 'Columbus · Clintonville', lat: 40.0384, lng: -83.0153, label: 'Arden Rd, Clintonville, Columbus, OH' }
+];
+function normPreset(c) {
+  const lat = +(c.lat ?? c.latitude), lng = +(c.lng ?? c.lon ?? c.longitude);
+  if (!isFinite(lat) || !isFinite(lng)) return null;
+  const label = c.label || c.address || c.name || '';
+  return { lat, lng, label, area: c.area || c.short || c.title || c.name || label.split(',').slice(-2).join(',').trim() || `${lat}, ${lng}` };
+}
+function renderPresets(list) {
+  const el = $('presets');
+  el.innerHTML = '<span>Try a sample crash:</span>' + list.map((c, i) =>
+    `<button type="button" class="chip" data-i="${i}" aria-pressed="false" title="${esc(c.label)}">${esc(c.area)}</button>`).join('');
+  el.onclick = e => {
+    const b = e.target.closest('.chip'); if (!b || S.running) return;
+    const c = list[+b.dataset.i];
+    el.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    $('addr').value = `${c.lat}, ${c.lng}`;
+    run($('addr').value);
+  };
+}
+async function loadPresets() {
+  renderPresets(PRESETS);
+  if (FORCE_DEMO) return;
+  try {
+    const r = await getJSON('/api/crashes');
+    const list = (Array.isArray(r) ? r : r.crashes || []).map(normPreset).filter(Boolean);
+    if (list.length) renderPresets(list);
+  } catch { /* keep the built-in copy */ }
+}
+
+/* ---------- boot ---------- */
+renderList(); counts(); loadPresets();
+if (FORCE_DEMO) status('Practice run is on. Press <b>Find footage</b> to watch it.');
+if (params.has('autorun')) $('f').requestSubmit();
+})();
