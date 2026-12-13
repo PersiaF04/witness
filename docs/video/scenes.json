@@ -3,7 +3,7 @@
   "id": "hook",
   "kind": "rec",
   "src": "hook.webm",
-  "from": 0.3,
+  "from": "hook",
   "min": 4.2,
   "caption": "",
   "say": "Somewhere on this street, a camera saw the crash."
@@ -16,38 +16,44 @@
    "street-b.png"
   ],
   "min": 9,
-  "caption": "The video that proves fault sits on a shop's camera, and it's overwritten in days.",
+  "caption": "The video that proves fault is overwritten in days.",
   "say": "That video proves who caused it. But it sits on a shop's camera, and it's overwritten in days. Today a paralegal hunts for it by hand, on Street View. Most of the time, it never gets found."
  },
  {
   "id": "map2",
   "kind": "rec",
-  "src": "real.webm",
-  "from": 9.0,
+  "src": "letter.webm",
+  "from": 5.0,
   "min": 6,
-  "zoom": 1.0,
   "caption": "Type the crash location: South Congress Ave, Austin.",
   "say": "Type the crash location. Witness flies straight there."
  },
  {
   "id": "walk",
   "kind": "rec",
-  "src": "real.webm",
-  "from": 15.0,
-  "min": 12,
-  "zoom": 1.0,
-  "caption": "An AI agent walks the street, building by building, looking for cameras.",
+  "src": "letter.webm",
+  "from": 11.0,
+  "min": 11,
+  "caption": "An AI agent walks the street, looking for cameras.",
   "say": "Then an AI agent walks the street, building by building, looking for cameras."
  },
  {
-  "id": "list",
+  "id": "nearby",
   "kind": "rec",
   "src": "real.webm",
-  "from": "list",
+  "from": "nearby",
   "min": 9,
-  "zoom": 1.0,
-  "caption": "List 1: every premises within 100 m, with a mailable address.",
-  "say": "You get every place nearby, with an address you can mail, ready to download."
+  "caption": "Everyone nearby, with the owner of record (West Kite).",
+  "say": "You get everyone within a hundred metres, with a mailing address, and the owner of record from property records."
+ },
+ {
+  "id": "tips",
+  "kind": "rec",
+  "src": "real.webm",
+  "from": "tips",
+  "min": 8,
+  "caption": "Tips for this area: 12,437 vehicles a day. Ask the city too.",
+  "say": "It tells you where else to ask. On a road with twelve thousand cars a day, the city and the transit agency may have footage too."
  },
  {
   "id": "hero",
@@ -57,18 +63,17 @@
   "cx": 0.283,
   "cy": 0.373,
   "min": 12.5,
-  "caption": "A real camera, found from a public street photo: Madewell, 1315 S Congress Ave.",
+  "caption": "A real camera, from a public street photo: Madewell, 1315 S Congress.",
   "say": "And when a camera is really there, it proves it. A real camera, found from a public street photo, at Madewell on South Congress."
  },
  {
-  "id": "letter",
+  "id": "letter2",
   "kind": "rec",
-  "src": "real.webm",
-  "from": "cam",
+  "src": "letter.webm",
+  "from": "lletter",
   "min": 10,
-  "zoom": 1.0,
-  "caption": "One click drafts the letter to keep the footage. A person approves. No photo, no claim.",
-  "say": "Then one click drafts the letter asking them to keep the footage. A person reads it, and approves. No photo, no claim."
+  "caption": "One click drafts the letter, cc the owner. A person approves.",
+  "say": "One click drafts the letter to keep the footage, copied to the owner of record. A person reads it, and approves. No photo, no claim."
  },
  {
   "id": "end",

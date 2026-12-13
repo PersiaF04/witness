@@ -13,7 +13,8 @@ REC, VOICE, WORK = HERE / "rec", HERE / "voice", HERE / "build"
 voiced = "--voice" in sys.argv
 scenes = json.loads((HERE / "scenes.json").read_text(encoding="utf-8"))
 marks = {**json.loads((REC / "marks.json").read_text()),
-         **(json.loads((REC / "marks_real.json").read_text()) if (REC / "marks_real.json").exists() else {})}
+         **(json.loads((REC / "marks_real.json").read_text()) if (REC / "marks_real.json").exists() else {}),
+         **({"l" + k: v for k, v in json.loads((REC / "marks_letter.json").read_text()).items()} if (REC / "marks_letter.json").exists() else {})}
 W, H, FPS, X = 1440, 900, 30, 8 / 30  # 8-frame crossfades
 
 def dur(p):
@@ -59,7 +60,9 @@ for s in scenes:
               f"drawbox=x=(iw-1080)/2-14:y=6:w=1108:h=838:color=0xd6127e:t=10:enable='lt(mod(t,0.9),0.45)',"
               f"fps={FPS},trim=duration={bdur}[h1];[h0][h1]concat=n=2:v=1")
     else:
-        f = s["from"]; f = marks[f] if isinstance(f, str) else f
+        f = s["from"]
+        if f == "hook": f = max(0.0, dur(REC / s["src"]) - 5.1)  # the line starts typing ~5 s before the card closes
+        elif isinstance(f, str): f = marks[f]
         inp = ["-ss", f"{f}", "-t", f"{d}", "-i", str(REC / s["src"])]
         z = s.get("zoom", 1.0)
         vf = f"[0:v]fps={FPS},scale={W}:{H},tpad=stop_mode=clone:stop_duration={d},trim=duration={d},setpts=PTS-STARTPTS"
