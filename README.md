@@ -2,7 +2,8 @@
 
 From a US crash location to footage-preservation letters, in minutes.
 
-**Demo video (73 s):** [docs/video/witness-demo.mp4](docs/video/witness-demo.mp4) — script in [docs/video/script.md](docs/video/script.md).
+**Live demo:** https://witness-footage.vercel.app · **Demo video:** https://witness-footage.vercel.app/witness-demo.mp4
+(also in the repo at [docs/video/witness-demo.mp4](docs/video/witness-demo.mp4); script in [docs/video/script.md](docs/video/script.md)).
 
 ![Witness after a practice run in Austin: four premises with a camera listed with their evidence images, and a drafted preservation letter to Congress Avenue Fuel with an Approve letter button](docs/gallery/4-letter.png)
 
@@ -40,12 +41,35 @@ Open http://127.0.0.1:8787, type a crash address or `lat, lng`, press
 
 ## Architecture
 
-![Hand-drawn architecture in four bands. Band 1, Paralegal (browser): types the crash address, watches the map, presses Approve; an arrow labelled "crash address" goes down to band 2, Witness API (FastAPI), which finds the crash, lists premises within 100 m and streams the camera hunt. Three arrows fan out into band 3: "who is nearby?" to List 1, OpenStreetMap + Nominatim; "how to reach them?" to Contacts, business websites + Claude web search (sourced); "who has a camera?" to List 2, AutoCua walks Street View + Claude vision check. Arrows labelled "mailing address", "phone, email" and "only confidence >= 0.7 with a picture" lead into band 4, What the firm gets: evidence images + preservation letters, one Approve each.](docs/architecture/overview.svg)
+![Hand-drawn architecture in four stacked bands. Band 1, Input: the crash coordinate in any format (decimal, DMS or a Google Maps link). An arrow labelled "where is the crash?" goes down to band 2, List 1, who is nearby and how to write to them, every premises within 100 m: OpenStreetMap Overpass + Nominatim (premises, mailable addresses); residential frontages sampled along the street; contacts from business websites + Claude web search, each with its source; West Kite property records (owner of record, registered agent, occupants, parcels OSM missed, outlines, security permits as a hint only, aerials). An arrow labelled "each premises" goes down to band 3, List 2, who has a camera (no photo, no claim): the AutoCua computer-use agent walks street-level imagery building by building and streams "What the agent sees" frames over SSE; it opens Google Street View outdoor panos (via the metadata API) or Mapillary street photos; each frame goes to a Claude vision check, whole image then tiled zoom on a miss, and a camera seen at confidence 0.7 or more gets a magenta ring and a zoom crop. Band 4, What the firm gets: "live frames + findings" feed FastAPI's SSE stream to a 3D MapLibre map and side panel with disk cache and replay; "camera + picture" leads to drafted preservation letters, one human Approve each, nothing sent; a long arrow "List 1 rows" from West Kite leads to the CSV export of both lists and printable letters.](docs/architecture/overview.svg)
 
 Editable scene: [`docs/architecture/overview.excalidraw`](docs/architecture/overview.excalidraw).
 Re-render with `node docs/architecture/render.mjs docs/architecture/overview.excalidraw`
 (set `PLAYWRIGHT_FROM` to a `package.json` whose folder has `@playwright/test` installed).
 Screenshots for the Devpost gallery are in [`docs/gallery/`](docs/gallery/).
+
+### Street-level imagery: Street View or Mapillary
+
+For each premises the agent first asks Google's free Street View metadata API for the
+nearest **outdoor** panorama facing the building (`backend/panos.py`), so it never lands
+inside a shop. With `MAPILLARY_TOKEN` set, it also checks Mapillary street photos taken
+near the premises whose compass heading points at it (`backend/mapillary.py`); those are
+downloaded and judged with the same Claude vision check, with no browser and no Google key.
+
+### West Kite property records
+
+With `WESTKITE_API_KEY` set, List 1 gains each premises' owner of record, registered agent
+and occupants (`backend/westkite.py`), and the letter gets a cc line to the owner. Around
+the crash, West Kite also adds parcels OpenStreetMap missed, parcel outlines on the map,
+aerials and security or alarm permits (`backend/westkite_area.py`). A permit is a hint
+only: it never counts as a camera. Every call is cached on disk.
+
+### Live agent view
+
+While the AutoCua agent walks a premises, the side panel's "What the agent sees" shows its
+browser about twice a second: `backend/liveview.py` attaches to the agent's own Chrome over
+CDP and pushes small JPEG frames on the scan's SSE stream. The last frame also serves as an
+evidence fallback when the agent's own screenshot is missing.
 
 ## How it works
 
@@ -91,6 +115,6 @@ See `CONTRACT.md` for the API, `SUBMISSION.md` for the Devpost write-up and
 
 ```
 backend/    FastAPI app: geocode, businesses, scan (SSE), evidence, serves frontend/
-frontend/   Vanilla JS + Leaflet UI (mock.html is a static sample-data walkthrough)
+frontend/   Vanilla JS + MapLibre 3D map UI (mock.html is a static sample-data walkthrough)
 CONTRACT.md API contract between the lanes
 ```
