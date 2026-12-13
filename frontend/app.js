@@ -3,7 +3,9 @@
 'use strict';
 
 const params = new URLSearchParams(location.search);
-const FORCE_DEMO = params.has('demo');
+const FORCE_DEMO = params.has('demo') || /\.vercel\.app$/.test(location.hostname);
+// Offline static hosts replay the recorded runs for the sample crashes from static-replay/.
+const STATIC_REPLAY = 'static-replay/';
 // Served by the backend at "/", so the API is same-origin. When opened from disk, try the default backend port.
 const API = params.get('api') || window.WITNESS_API || (location.protocol === 'file:' ? 'http://127.0.0.1:8787' : '');
 // Static hosts run offline (recorded/practice) unless config.js names a backend that answers /api/health.
@@ -204,7 +206,7 @@ function status(html, opts = {}) {
   const el = $('status');
   el.classList.toggle('done', !!opts.done);
   const steps = S.step ? `<div class="steps">${stepsHtml()}</div>` : '';
-  el.innerHTML = steps + (opts.busy ? '<i class="pulse" aria-hidden="true"></i>' : '') + html + (S.demo ? ' <span class="note">(practice run with made-up places)</span>' : '');
+  el.innerHTML = steps + (opts.busy ? '<i class="pulse" aria-hidden="true"></i>' : '') + html + (S.recorded ? ` <span class="note">Recorded run · ${esc(S.recorded)}</span>` : S.demo ? ' <span class="note">(practice run with made-up places)</span>' : '');
 }
 
 /* ---------- API ---------- */
@@ -593,7 +595,10 @@ async function run(q) {
   reset();
   S.running = true; S.step = 1;
   const go = $('go'); go.disabled = true; go.textContent = 'Looking…';
-  if (OFFLINE) return runDemo(q);
+  if (OFFLINE) {
+    const rec = await loadStaticReplay(q);
+    return rec ? runStatic(rec) : runDemo(q);
+  }
 
   status('Finding the crash on the map…', { busy: true });
   let crash, premises;
@@ -677,7 +682,7 @@ function demoPremises(crash) {
   });
 }
 async function runDemo(q, fellBack) {
-  S.demo = true;
+  S.demo = true; window.__witnessArea?.show(null);
   // Use real coordinates when the user typed "lat, lng", otherwise the built-in Austin crash.
   const m = q && q.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
   const crash = m ? { lat: +m[1], lng: +m[2], label: `${(+m[1]).toFixed(5)}, ${(+m[2]).toFixed(5)}` } : DEMO_CRASH;
@@ -701,6 +706,45 @@ async function runDemo(q, fellBack) {
     await sleep(350);
   }
   onEvent({ type: 'done', cameras: cams().length });
+}
+
+/* ---------- static replay: the recorded run for a sample crash, no backend ---------- */
+async function loadStaticReplay(q) {
+  const m = q && q.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if (!m) return null;
+  const lat = +m[1], lng = +m[2];
+  try {
+    const index = await (await fetch(STATIC_REPLAY + 'index.json')).json();
+    const key = Object.keys(index).find(k => Math.abs(index[k].lat - lat) < 1e-4 && Math.abs(index[k].lng - lng) < 1e-4);
+    if (!key) return null;
+    const get = async f => { const r = await fetch(`${STATIC_REPLAY}${key}/${f}.json`); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
+    const [biz, events, area] = await Promise.all([get('businesses'), get('scan'), get('area')]);
+    for (const ev of events) for (const f of ['evidence_url', 'evidence_zoom_url']) if (ev[f]) ev[f] = new URL(ev[f], location.href).href; // full links for CSVs
+    const preset = PRESETS.find(c => Math.abs(c.lat - lat) < 1e-4 && Math.abs(c.lng - lng) < 1e-4);
+    return { crash: { lat, lng, label: preset?.label || `${lat.toFixed(5)}, ${lng.toFixed(5)}` }, biz, events, area, recorded: index[key].recorded };
+  } catch (e) { console.warn('No recorded run here', e); return null; }
+}
+async function runStatic(rec) {
+  S.recorded = new Date(rec.recorded + 'T12:00:00Z').toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+  status('Finding the crash on the map…', { busy: true });
+  S.crash = rec.crash; drawCrash(); flyToCrash();
+  await sleep(900);
+  const st = S, premises = rec.biz.premises || [];
+  begin(rec.crash, premises);
+  renderList();
+  window.__witnessArea?.show(rec.area);
+  if (!premises.length) { finish(0); return; }
+  status(`Found ${premises.length} businesses near the crash. Now looking for cameras…`, { busy: true });
+  scanSet = premises.slice(0, 8);
+  await sleep(1500);
+  // Same rhythm as the server's cached replay, stretched so a run takes about 45 s.
+  for (const [i, ev] of rec.events.entries()) {
+    if (i && (ev.type === 'walking' || ev.type === 'done')) await sleep(2600);
+    else if (ev.type === 'result') await sleep(1300);
+    if (st !== S) return; // a new search started
+    onEvent(ev);
+  }
+  if (!S.done) finish(S.cameras);
 }
 
 /* ---------- preset crash locations ---------- */
@@ -765,7 +809,7 @@ pickMode().then(() => {
   b.className = 'mode-badge'; b.textContent = OFFLINE ? 'Recorded run' : 'Live';
   document.querySelector('.brand h1')?.append(' ', b);
   loadPresets();
-  if (OFFLINE) status('Practice run is on. Press <b>Find footage</b> to watch it.');
+  if (OFFLINE) status('Pick a sample crash to replay its recorded run, or type an address for a practice run.');
   if (params.has('autorun')) $('f').requestSubmit();
 });
 })();
