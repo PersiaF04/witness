@@ -41,14 +41,20 @@ const evidence = url => {
   return s;
 };
 
+const status = r => !r ? 'not checked' : r.camera_visible ? 'camera seen'
+  : r.possible && !r.dismissed ? 'possible camera (unconfirmed)' : r.no_imagery ? 'no street imagery'
+  : r.skipped || r.checked === false ? 'not checked' : 'no camera seen';
+
 /* ---------- the two lists ---------- */
 function businessesCsv() {
   const premises = safe(() => w().premises()) || [];
-  const rows = [['name', 'address', 'phone', 'email_or_website', 'owner_of_record', 'owner_mailing_address', 'registered_agent', 'property_type', 'sources']];
+  const results = safe(() => w().results()) || {};
+  const rows = [['name', 'address', 'status', 'phone', 'email_or_website', 'owner_of_record', 'owner_mailing_address', 'registered_agent', 'property_type', 'sources']];
   for (const p of premises) {
     rows.push([
       p.name,
       addr(p),
+      status(results[p.id]),
       p.phone,
       p.email || p.website || '',
       (p.owner_of_record && p.owner_of_record.name) || '',

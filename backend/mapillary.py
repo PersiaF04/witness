@@ -17,10 +17,10 @@ from pathlib import Path
 import httpx
 
 try:
-    from .evidence import mark_camera, vision_check_tiled
+    from .evidence import mark_camera, possible_result, vision_check_tiled
     from .panos import bearing
 except ImportError:  # run as a script from backend/
-    from evidence import mark_camera, vision_check_tiled
+    from evidence import mark_camera, possible_result, vision_check_tiled
     from panos import bearing
 
 GRAPH = "https://graph.mapillary.com/images"
@@ -191,6 +191,11 @@ def check_views(premise: dict, views: list[dict], tries: int = 2,
             continue
         checked += 1
         if not (seen["camera_visible"] and seen["box"] and seen["confidence"] >= MIN_CONFIDENCE):
+            near = possible_result(premise["id"], seen, png, zoom, source="mapillary",
+                                   captured_at=view.get("captured_at"),
+                                   street_view_url=view["viewer"], heading=view["heading"])
+            if near:
+                return near
             if negative and miss is None:
                 miss = {"type": "result", "premise_id": premise["id"], "camera_visible": False,
                         "where": "No camera seen",
