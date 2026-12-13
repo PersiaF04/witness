@@ -25,7 +25,7 @@ const NOOP = new Proxy(function () {}, { get: () => NOOP, apply: () => undefined
 let MAP_OK = true, map;
 try {
   map = new maplibregl.Map({
-    container: 'map', style: 'https://tiles.openfreemap.org/styles/liberty',
+    container: 'map', style: 'https://tiles.openfreemap.org/styles/dark',
     center: [-98.35, 39.5], zoom: 3, maxPitch: 75, attributionControl: { compact: true }
   });
 } catch (e) { console.warn('3D map unavailable', e); MAP_OK = false; map = NOOP; }
@@ -47,13 +47,13 @@ function squarePoly(p, half) {
 map.on('load', () => {
   const layers = map.getStyle().layers, firstSymbol = layers.find(l => l.type === 'symbol')?.id;
   const ext = layers.filter(l => l.type === 'fill-extrusion');
-  if (ext.length) for (const l of ext) { map.setPaintProperty(l.id, 'fill-extrusion-color', '#d9dcdf'); map.setPaintProperty(l.id, 'fill-extrusion-opacity', 0.85); }
+  if (ext.length) for (const l of ext) { map.setPaintProperty(l.id, 'fill-extrusion-color', '#2b3d48'); map.setPaintProperty(l.id, 'fill-extrusion-opacity', 0.9); }
   else map.addLayer({ id: 'w-buildings', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
-    paint: { 'fill-extrusion-color': '#d9dcdf', 'fill-extrusion-opacity': 0.85,
+    paint: { 'fill-extrusion-color': '#2b3d48', 'fill-extrusion-opacity': 0.9,
       'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0] } }, firstSymbol);
   map.addSource('radius', { type: 'geojson', data: srcData.radius });
-  map.addLayer({ id: 'radius-fill', type: 'fill', source: 'radius', paint: { 'fill-color': '#bfe3ee', 'fill-opacity': 0.3 } }, ext[0]?.id || 'w-buildings');
-  map.addLayer({ id: 'radius-line', type: 'line', source: 'radius', paint: { 'line-color': '#a8551b', 'line-width': 2, 'line-dasharray': [3, 3] } });
+  map.addLayer({ id: 'radius-fill', type: 'fill', source: 'radius', paint: { 'fill-color': '#d6127e', 'fill-opacity': 0.1 } }, ext[0]?.id || 'w-buildings');
+  map.addLayer({ id: 'radius-line', type: 'line', source: 'radius', paint: { 'line-color': '#e0904f', 'line-width': 2, 'line-dasharray': [3, 3] } });
   map.addSource('premises', { type: 'geojson', data: srcData.premises });
   const color = ['match', ['get', 'state'], 'cam', COLORS.cam, 'no', COLORS.no, COLORS.wait];
   map.addLayer({ id: 'premises-3d', type: 'fill-extrusion', source: 'premises', filter: ['==', '$type', 'Polygon'],
