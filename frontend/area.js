@@ -2,8 +2,9 @@
    Fetched when a live scan starts (any POST to /api/scan); practice mode shows nothing. */
 (function () {
   const params = new URLSearchParams(location.search);
-  const practice = params.has('demo') || /\.vercel\.app$/.test(location.hostname);
-  const API = params.get('api') || (location.protocol === 'file:' ? 'http://127.0.0.1:8787' : '');
+  // A static host with a live backend (config.js) still fetches area facts; the wrapper only fires on a live scan.
+  const practice = params.has('demo') || (/\.vercel\.app$/.test(location.hostname) && !window.WITNESS_API);
+  const API = params.get('api') || window.WITNESS_API || (location.protocol === 'file:' ? 'http://127.0.0.1:8787' : '');
   if (practice) return;
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

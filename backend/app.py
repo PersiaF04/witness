@@ -9,10 +9,11 @@ import json
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend import cache
+from backend import cache, guard
 from backend import scan as scanner
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -20,6 +21,14 @@ app = FastAPI(title="Witness")
 ENRICH_WAIT_S = 8.0
 REPLAY_GAP_S = 1.2
 _background: dict[str, asyncio.Task] = {}  # enrichment still running, by cache key
+# The static frontend on Vercel calls this server through a tunnel.
+app.add_middleware(CORSMiddleware, allow_origins=["https://witness-footage.vercel.app"],
+                   allow_methods=["GET", "POST"], allow_headers=["*"])
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True}
 
 
 def _places():
@@ -57,10 +66,11 @@ async def _enrich_and_cache(found: dict, lat: float, lng: float, radius: int) ->
 
 
 @app.get("/api/area")
-async def area(lat: float, lng: float):
+async def area(lat: float, lng: float, request: Request):
     """West Kite facts about the crash area, each framed as where footage is likely."""
     from backend import area as area_intel
 
+    guard.check(request, lat, lng, (area_intel.CACHE_DIR / f"area-{area_intel.cache_key(lat, lng)}.json").exists())
     try:
         return await area_intel.area(lat, lng)
     except Exception:
@@ -83,8 +93,10 @@ MAX_FALLBACK = 20
 
 
 @app.get("/api/businesses")
-async def businesses(lat: float, lng: float, radius: int = 100, enrich: bool = True, fresh: bool = False):
+async def businesses(request: Request, lat: float, lng: float, radius: int = 100, enrich: bool = True,
+                     fresh: bool = False):
     hit = None if fresh else cache.get_businesses(lat, lng, radius, enriched=False)
+    guard.check(request, lat, lng, bool(hit and (hit.get("enriched") or not enrich)))
     if hit and (hit.get("enriched") or not enrich):
         return hit
     if hit:  # plain list on disk, enrichment never finished: skip the slow Overpass/Nominatim step
@@ -136,6 +148,7 @@ async def scan(request: Request):
     want = min(limit, len(premises)) if premises else None
     if cached and want is not None and cached[0].get("total") != want:
         cached = None  # different scope from the recorded walk: scan live
+    guard.check(request, crash["lat"], crash["lng"], bool(cached))
 
     async def events():
         if cached:
