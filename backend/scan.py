@@ -243,6 +243,8 @@ async def scan_one(premise: dict, pano: dict | None, port: int | None = None,
         LAST_FRAMES.pop(premise["id"], None)
     seen = await _in_pool(vision_check, evidence) if shot else {"camera_visible": False,
                                                                         "confidence": 0.0, "box": None}
+    if seen.get("failed") and _evidence.FINAL_MODE:  # no answer is not a no-camera finding
+        return None
     zoomed = bool(shot and seen["camera_visible"] and seen["box"]
                   and await asyncio.to_thread(mark_camera, evidence, seen["box"], zoom))
     if drifted:
