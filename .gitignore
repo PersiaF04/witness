@@ -1,0 +1,8 @@
+.env
+.venv/
+__pycache__/
+conversation/
+raw_reasoning/
+AutoCua_data/
+evidence/
+node_modules/

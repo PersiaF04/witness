@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Witness: find the footage</title>
+<meta name="claude:search" content="A mock-up of a tool that takes a crash location and finds nearby premises with a visible security camera. A street map shows the crash, a 100 metre ring and pins; a side panel lists each premises with its evidence photo, address and a drafted footage-preservation letter to approve. Survey-map styling. Also: legal evidence finder, Street View camera spotter.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--sea:light-dark(#bfe3ee,#123441);--land:light-dark(#fbfbf2,#0d1c24);--ink:light-dark(#13242e,#e6eef0);--brown:#a8551b;--mag:#d6127e;--soft:light-dark(#5b6b73,#9fb2ba);--line:light-dark(#d9dccd,#22414d);--panel:light-dark(#ffffff,#10242e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--land);color:var(--ink);font:16px/1.5 Overpass,system-ui,sans-serif;overflow-x:clip}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--line)}
+h1{font-size:clamp(26px,4vw,36px);line-height:1.05;margin:0;font-weight:800}
+.q{display:flex;gap:8px;flex-wrap:wrap}
+input{font:16px Overpass,sans-serif;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);width:15em}
+button{font:600 16px Overpass,sans-serif;min-height:44px;padding:0 18px;border-radius:6px;border:0;cursor:pointer;background:var(--ink);color:var(--land)}
+button.go{background:var(--mag);color:#fff}
+button:focus-visible,input:focus-visible{outline:3px solid var(--mag);outline-offset:2px}
+main{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);min-height:calc(100vh - 74px)}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+.map{position:relative;background:var(--land);border-right:1px solid var(--line)}
+.map svg{display:block;width:100%;height:100%;min-height:420px}
+.legend{position:absolute;left:16px;bottom:16px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 14px;font-size:14px}
+.legend b{font-size:24px;font-weight:800;display:block;line-height:1.1}
+.legend .k{color:var(--mag)}
+.agent{position:absolute;right:16px;top:16px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 14px;font-size:14px;max-width:270px}
+.agent i{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--mag);margin-right:8px;animation:p 1.2s infinite}
+@keyframes p{50%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.agent i{animation:none}}
+aside{display:flex;flex-direction:column;background:var(--panel)}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;background:none;color:var(--soft);border-radius:0;border-bottom:3px solid transparent}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--mag)}
+.list{overflow:auto;flex:1}
+.row{display:grid;grid-template-columns:112px minmax(0,1fr);gap:14px;padding:14px 18px;border-bottom:1px solid var(--line);cursor:pointer}
+.row:hover,.row.on{background:light-dark(#f4f1e6,#16303b)}
+.row h3{margin:0;font-size:17px}
+.row p{margin:2px 0;font-size:14px;color:var(--soft)}
+.tag{font-size:13px;font-weight:600}
+.tag.cam{color:var(--mag)}.tag.no{color:var(--soft)}.tag.biz{color:var(--brown)}
+.thumb{width:112px;height:78px;border-radius:5px;overflow:hidden;border:1px solid var(--line)}
+.letter{border-top:1px solid var(--line);padding:16px 18px;font-size:14px}
+.letter h2{font-size:17px;margin:0 0 6px}
+.letter pre{white-space:pre-wrap;font:14px/1.5 Overpass,sans-serif;background:var(--land);border:1px solid var(--line);border-radius:6px;padding:10px 12px;max-height:160px;overflow:auto;margin:0 0 12px}
+.acts{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.note{font-size:13px;color:var(--soft);margin:8px 0 0}
+</style></head><body>
+<header><h1>Witness</h1>
+<form class="q" id="f"><input id="ll" value="29.7499, -95.3584" aria-label="Crash latitude, longitude"><button class="go">Find footage</button></form></header>
+<main>
+<section class="map">
+<svg id="m" viewBox="0 0 800 560" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Street map around the crash with a 100 metre ring and premises pins"></svg>
+<div class="agent" id="ag"><i></i>Walking Westheimer Rd on Street View, premises 6 of 9</div>
+<div class="legend"><b class="k" id="nc">4</b>premises with a camera on file<br><b id="nb">9</b>businesses within 100 m</div>
+</section>
+<aside>
+<div class="tabs" role="tablist"><button role="tab" aria-selected="true" data-t="cam">Cameras (list 2)</button><button role="tab" aria-selected="false" data-t="biz">Businesses (list 1)</button></div>
+<div class="list" id="l"></div>
+<div class="letter" id="lt"></div>
+</aside>
+</main>
+<script>
+{
+const P=[
+{id:1,n:'Westheimer Shell',a:'1001 Westheimer Rd, Houston, TX 77006',ph:'(713) 555-0142',x:470,y:250,cam:1,w:'Dome camera above pump canopy, faces road',c:.94},
+{id:2,n:'Montrose Liquor',a:'1012 Westheimer Rd, Houston, TX 77006',ph:'(713) 555-0188',x:330,y:300,cam:1,w:'Bullet camera over door, angled at junction',c:.88},
+{id:3,n:'Private residence',a:'318 Yoakum Blvd, Houston, TX 77006',ph:'',x:400,y:150,cam:1,w:'Doorbell camera, porch faces street',c:.81},
+{id:4,n:'Taco Agave',a:'1025 Westheimer Rd, Houston, TX 77006',ph:'(713) 555-0107',x:540,y:330,cam:1,w:'Camera under awning, west corner',c:.77},
+{id:5,n:'Brazos Dry Cleaners',a:'1030 Westheimer Rd, Houston, TX 77006',ph:'(713) 555-0161',x:600,y:240,cam:0,w:'Rejected: shape on wall unclear at 0.42',c:.42},
+{id:6,n:'Lovett Dental',a:'402 Lovett Blvd, Houston, TX 77006',ph:'(713) 555-0119',x:280,y:190,cam:0,w:'No camera seen on frontage',c:.1},
+{id:7,n:'Fairview Books',a:'990 Westheimer Rd, Houston, TX 77006',ph:'(713) 555-0133',x:240,y:360,cam:0,w:'Not yet checked',c:0}];
+const C={x:430,y:280},R=170;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let tab='cam',sel=1;
+const thumb=p=>`<svg viewBox="0 0 112 78" width="112" height="78"><rect width="112" height="78" fill="#bfe3ee"/><rect x="10" y="22" width="92" height="56" fill="#e9e1cf"/><rect x="18" y="40" width="22" height="38" fill="#6b4a2b"/><rect x="50" y="36" width="44" height="22" fill="#9fc3cf"/><rect x="0" y="70" width="112" height="8" fill="#8d8d86"/>${p.cam?`<rect x="70" y="24" width="10" height="6" rx="2" fill="#222"/><circle cx="75" cy="27" r="11" fill="none" stroke="#d6127e" stroke-width="2.5"/>`:''}</svg>`;
+function map(){
+ const s=document.getElementById('m');
+ const roads=`<rect width="800" height="560" fill="var(--land)"/>
+ <path d="M0 280H800" stroke="var(--line)" stroke-width="34"/><path d="M430 0V560" stroke="var(--line)" stroke-width="26"/>
+ <path d="M0 120H800M0 440H800M190 0V560M670 0V560" stroke="var(--line)" stroke-width="14"/>
+ <text x="16" y="270" font-size="14" fill="var(--soft)">Westheimer Rd</text><text x="440" y="24" font-size="14" fill="var(--soft)">Yoakum Blvd</text>
+ <circle cx="${C.x}" cy="${C.y}" r="${R}" fill="var(--sea)" fill-opacity=".35" stroke="var(--brown)" stroke-dasharray="6 6"/>
+ <text x="${C.x+R-6}" y="${C.y-8}" text-anchor="end" font-size="13" fill="var(--brown)">100 m</text>
+ <path d="M${C.x-11} ${C.y-11}l22 22m0-22l-22 22" stroke="var(--ink)" stroke-width="5"/>
+ <text x="${C.x+16}" y="${C.y+28}" font-size="14" font-weight="800" fill="var(--ink)">Crash</text>`;
+ const pins=P.map(p=>{const col=p.cam?'var(--mag)':p.c?'var(--soft)':'var(--brown)';return `<g class="pin" data-id="${p.id}" style="cursor:pointer"><circle cx="${p.x}" cy="${p.y}" r="${p.id===sel?15:11}" fill="${col}" stroke="var(--land)" stroke-width="3"/>${p.cam?`<text x="${p.x}" y="${p.y+5}" text-anchor="middle" font-size="12" font-weight="800" fill="#fff">${p.id}</text>`:''}</g>`}).join('');
+ s.innerHTML=roads+pins;
+}
+function list(){
+ const rows=P.filter(p=>tab==='cam'?p.c>0:true);
+ document.getElementById('l').innerHTML=rows.map(p=>`<div class="row${p.id===sel?' on':''}" data-id="${p.id}" tabindex="0"><div class="thumb">${thumb(p)}</div><div><h3>${esc(p.n)}</h3><p>${esc(p.a)}</p>${tab==='biz'?`<p>${esc(p.ph||'No phone listed')}</p><span class="tag biz">Contact checked in 2 sources</span>`:`<span class="tag ${p.cam?'cam':'no'}">${p.cam?'Camera visible · '+Math.round(p.c*100)+'%':'No letter'}</span><p>${esc(p.w)}</p>`}</div></div>`).join('');
+}
+function letter(){
+ const p=P.find(q=>q.id===sel),el=document.getElementById('lt');
+ if(!p.cam){el.innerHTML=`<h2>${esc(p.n)}</h2><p class="note">No visible camera, so no letter. We only claim what the evidence shows.</p>`;return}
+ el.innerHTML=`<h2>Preservation letter to ${esc(p.n)}</h2><pre>${esc(p.a)}
+
+Re: request to preserve video footage, 13 December 2026, 08:40–09:10
+
+We represent a person injured in a collision near your premises. Your camera (${esc(p.w.toLowerCase())}) may have recorded it. Please keep any footage from this window and do not overwrite it...</pre><div class="acts"><button class="go" id="ap">Approve letter</button><button id="all">Approve all 4</button></div><p class="note">Sample data. Nothing is mailed from this mock-up.</p>`;
+}
+function draw(){map();list();letter()}
+document.addEventListener('click',e=>{
+ const t=e.target.closest('[data-id]');if(t){sel=+t.dataset.id;draw();return}
+ const b=e.target.closest('.tabs button');if(b){tab=b.dataset.t;document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));list();return}
+ if(e.target.id==='ap'){e.target.textContent='Approved';e.target.disabled=true}
+ if(e.target.id==='all'){e.target.textContent='4 letters approved';e.target.disabled=true}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('row')){sel=+e.target.dataset.id;draw()}});
+document.getElementById('f').addEventListener('submit',e=>{e.preventDefault();document.getElementById('ag').innerHTML='<i></i>Starting walk around '+esc(document.getElementById('ll').value)});
+draw();
+}
+</script>
+</body></html>
