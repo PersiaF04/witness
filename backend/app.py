@@ -109,7 +109,8 @@ async def scan(request: Request):
             return
         seen: list[dict] = []
         async for ev in scanner.scan(crash, premises, limit=limit, parallel=parallel):
-            seen.append(ev)
+            if ev.get("type") != "frame":  # live frames are not worth replaying
+                seen.append(ev)
             yield f"data: {json.dumps(ev)}\n\n"
         cache.put_scan(crash["lat"], crash["lng"], seen)
 

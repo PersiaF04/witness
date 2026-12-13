@@ -14,10 +14,12 @@ from pathlib import Path
 
 try:
     from .evidence import mark_camera, vision_check
+    from .liveview import stream_frames
     from .panos import find_pano, is_user_photo_url
     from . import mapillary
 except ImportError:  # run as a script from backend/
     from evidence import mark_camera, vision_check
+    from liveview import stream_frames
     from panos import find_pano, is_user_photo_url
     import mapillary
 
@@ -40,10 +42,15 @@ the owner to preserve crash footage. Public imagery only. Do not sign in. Do not
 Say camera_visible true only if a security camera (dome, bullet, doorbell camera) is clearly visible."""
 
 
-def _run_autocua(task: str) -> dict:
+BASE_PORT = 9300  # each concurrent run gets its own headless Chrome on BASE_PORT + slot
+
+
+def _run_autocua(task: str, port: int | None = None) -> dict:
     from AutoCua.agent_launcher import run_agent  # imported lazily: heavy
 
-    return run_agent(mode="browser", provider="anthropic", model=MODEL, headless=True, task=task)
+    extra = {"browser_port": port, "browser_profile": f"witness-{port}"} if port else {}
+    return run_agent(mode="browser", provider="anthropic", model=MODEL, headless=True, task=task,
+                     **extra)
 
 
 def _parse(result) -> dict:
@@ -133,7 +140,8 @@ def no_imagery_result(premise: dict) -> dict:
             "evidence_url": None, "evidence_zoom_url": None}
 
 
-async def scan_one(premise: dict, pano: dict | None) -> dict:
+async def scan_one(premise: dict, pano: dict | None, port: int | None = None,
+                   queue: asyncio.Queue | None = None) -> dict:
     if not pano:
         return no_imagery_result(premise)
     url, heading = pano["url"], pano["heading"]
@@ -142,7 +150,18 @@ async def scan_one(premise: dict, pano: dict | None) -> dict:
     if pano.get("source") == "mapillary":
         task = task.replace("Google's own outdoor Street View", "Mapillary street-level imagery") + (
             "\nNote: This is street-level imagery of the building; pan/zoom only.")
-    verdict = _parse(await asyncio.to_thread(_run_autocua, task))
+    stop = asyncio.Event()
+    live = (asyncio.create_task(stream_frames(port, premise["id"], queue, stop, url))
+            if port and queue is not None else None)
+    try:
+        verdict = _parse(await asyncio.to_thread(_run_autocua, task, port))
+    finally:
+        stop.set()
+        if live:
+            try:
+                await asyncio.wait_for(live, 5)
+            except Exception:
+                live.cancel()
     # AutoCua drifted onto a user photo (shop interior): its verdict is about the wrong image.
     # Re-shoot our own pano and let the vision check alone decide.
     drifted = is_user_photo_url(verdict.get("url"))
@@ -188,12 +207,13 @@ async def mapillary_hook(p: dict, pano: dict | None) -> tuple[dict | None, list[
     return pano, views
 
 
-async def scan_with_mapillary(p: dict, pano: dict, views: list[dict]) -> dict:
+async def scan_with_mapillary(p: dict, pano: dict, views: list[dict], port: int | None = None,
+                              queue: asyncio.Queue | None = None) -> dict:
     """AutoCua's walk and the browser-free Mapillary vision check run side by side;
     a camera found by either counts, with evidence from that source."""
     if not views:
-        return await scan_one(p, pano)
-    walk, mly = await asyncio.gather(scan_one(p, pano), asyncio.to_thread(mapillary.check_views, p, views),
+        return await scan_one(p, pano, port, queue)
+    walk, mly = await asyncio.gather(scan_one(p, pano, port, queue), asyncio.to_thread(mapillary.check_views, p, views),
                                      return_exceptions=True)
     if isinstance(walk, dict) and walk.get("camera_visible") and pano.get("source") != "mapillary":
         return walk
@@ -227,29 +247,37 @@ async def scan(crash: dict, premises: list[dict], limit: int = 8, parallel: int 
     todo = sorted(premises, key=lambda p: p.get("distance_m", 0))[:limit]
     yield {"type": "start", "total": len(todo)}
     queue: asyncio.Queue = asyncio.Queue()
-    sem = asyncio.Semaphore(parallel)
+    slots: asyncio.Queue = asyncio.Queue()  # also caps concurrency at `parallel`
+    for n in range(parallel):
+        slots.put_nowait(n)
+
+    async def _walk(i: int, p: dict, port: int):
+        pano = await asyncio.to_thread(find_pano, p["lat"], p["lng"])
+        pano, views = await mapillary_hook(p, pano)
+        if not pano:
+            await queue.put(no_imagery_result(p))
+            return
+        await queue.put({"type": "walking", "premise_id": p["id"], "lat": pano["lat"],
+                         "lng": pano["lng"], "heading": round(pano["heading"]), "index": i + 1,
+                         "total": len(todo), "name": p.get("name"), "step": "Opening Street View"})
+        try:
+            await queue.put(await asyncio.wait_for(scan_with_mapillary(p, pano, views, port, queue),
+                                                   PREMISE_TIMEOUT_S))
+        except asyncio.TimeoutError:  # the walk always moves on
+            await queue.put({"type": "result", "premise_id": p["id"], "camera_visible": False,
+                             "where": "Took too long, skipped", "confidence": 0.0,
+                             "evidence_url": None})
+        except Exception as e:  # one bad premises must not stop the walk
+            await queue.put({"type": "result", "premise_id": p["id"], "camera_visible": False,
+                             "where": f"Could not check: {type(e).__name__}", "confidence": 0.0,
+                             "evidence_url": None})
 
     async def worker(i: int, p: dict):
-        async with sem:
-            pano = await asyncio.to_thread(find_pano, p["lat"], p["lng"])
-            pano, views = await mapillary_hook(p, pano)
-            if not pano:
-                await queue.put(no_imagery_result(p))
-                return
-            await queue.put({"type": "walking", "premise_id": p["id"], "lat": pano["lat"],
-                             "lng": pano["lng"], "heading": round(pano["heading"]), "index": i + 1,
-                             "total": len(todo), "name": p.get("name"), "step": "Opening Street View"})
-            try:
-                await queue.put(await asyncio.wait_for(scan_with_mapillary(p, pano, views),
-                                                       PREMISE_TIMEOUT_S))
-            except asyncio.TimeoutError:  # the walk always moves on
-                await queue.put({"type": "result", "premise_id": p["id"], "camera_visible": False,
-                                 "where": "Took too long, skipped", "confidence": 0.0,
-                                 "evidence_url": None})
-            except Exception as e:  # one bad premises must not stop the walk
-                await queue.put({"type": "result", "premise_id": p["id"], "camera_visible": False,
-                                 "where": f"Could not check: {type(e).__name__}", "confidence": 0.0,
-                                 "evidence_url": None})
+        slot = await slots.get()
+        try:
+            await _walk(i, p, BASE_PORT + slot)
+        finally:
+            slots.put_nowait(slot)
 
     tasks = [asyncio.create_task(worker(i, p)) for i, p in enumerate(todo)]
     finished, cameras = 0, 0
