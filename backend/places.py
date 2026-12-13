@@ -1,7 +1,8 @@
 """Geocoding and nearby-premises lookup from free public data (OSM Nominatim + Overpass).
 
-No API keys. Network use is kept small: one Overpass query per lookup and at most
-15 rate-limited (1 req/s), cached Nominatim reverse calls.
+No API keys. Network use is kept small: one Overpass query per lookup, at most
+15 rate-limited (1 req/s), cached Nominatim reverse calls to fill addresses, and up to 20
+more along nearby streets when few numbered premises are mapped (residential areas).
 """
 from __future__ import annotations
 
@@ -36,6 +37,11 @@ CRASHES = [
 
 MAX_PREMISES = 25
 MAX_REVERSE = 15
+MIN_PREMISES = 8  # below this, sample street frontages for houses OSM has no number for
+MAX_FRONTAGE_REVERSE = 20
+STREET_TYPES = "residential|tertiary|secondary|primary"
+COMMERCIAL_BUILDINGS = {"commercial", "retail", "office", "industrial", "supermarket", "kiosk"}
+COMMERCIAL_TYPES = {"commercial", "retail"}
 RESIDENTIAL_BUILDINGS = {"house", "residential", "detached", "apartments", "semidetached_house", "terrace", "bungalow"}
 BUSINESS_KEYS = ("shop", "amenity", "office", "craft", "tourism")
 
@@ -84,7 +90,7 @@ async def geocode(q: str) -> dict:
 
 
 def _kind(tags: dict) -> str:
-    if any(k in tags for k in BUSINESS_KEYS):
+    if any(k in tags for k in BUSINESS_KEYS) or tags.get("building") in COMMERCIAL_BUILDINGS:
         return "business"
     return "residence"
 
@@ -138,7 +144,76 @@ def premise_from_element(el: dict, crash_lat: float, crash_lng: float) -> dict |
 def _overpass_query(lat: float, lng: float, radius: int) -> str:
     a = f"(around:{int(radius)},{lat},{lng})"
     biz = "".join(f'nwr["name"]["{k}"]{a};' for k in BUSINESS_KEYS)
-    return f'[out:json][timeout:25];({biz}nwr["building"]["addr:housenumber"]{a};);out center tags;'
+    streets = f'way["highway"~"^({STREET_TYPES})$"]{a};out geom;'
+    return f'[out:json][timeout:25];({biz}nwr["building"]["addr:housenumber"]{a};);out center tags;{streets}'
+
+
+def sample_frontages(ways: list[dict], lat: float, lng: float, radius: float,
+                     step: float = 25, offset: float = 15) -> list[tuple[float, float]]:
+    """Points ~offset m either side of each street, every ~step m, within radius; nearest first."""
+    my = 111_320.0
+    mx = my * math.cos(math.radians(lat))
+    pts: list[tuple[float, float]] = []
+    for w in ways:
+        geom = [((g["lon"] - lng) * mx, (g["lat"] - lat) * my) for g in w.get("geometry") or []]
+        carry = 0.0  # distance into the next segment where the next sample falls
+        for (x1, y1), (x2, y2) in zip(geom, geom[1:]):
+            seg = math.hypot(x2 - x1, y2 - y1)
+            if seg == 0:
+                continue
+            ux, uy = (x2 - x1) / seg, (y2 - y1) / seg
+            d = carry
+            while d <= seg:
+                cx, cy = x1 + ux * d, y1 + uy * d
+                for side in (1, -1):
+                    px, py = cx - uy * offset * side, cy + ux * offset * side
+                    if math.hypot(px, py) <= radius:
+                        pts.append((px, py))
+                d += step
+            carry = d - seg
+    # drop near-duplicates (crossing streets), nearest to the crash first
+    pts.sort(key=lambda p: math.hypot(*p))
+    kept: list[tuple[float, float]] = []
+    for p in pts:
+        if all(math.hypot(p[0] - q[0], p[1] - q[1]) >= step * 0.6 for q in kept):
+            kept.append(p)
+    return [(lat + y / my, lng + x / mx) for x, y in kept]
+
+
+def _addr_key(num: str | None, street: str | None) -> tuple[str, str] | None:
+    if not num or not street:
+        return None
+    return (num.strip().lower(), re.sub(r"\s+", " ", street.strip().lower()))
+
+
+def _rev_commercial(data: dict) -> bool:
+    addr = data.get("address") or {}
+    return (data.get("class") in BUSINESS_KEYS or data.get("type") in COMMERCIAL_TYPES
+            or data.get("type") in COMMERCIAL_BUILDINGS and data.get("class") == "building"
+            or any(k in addr for k in ("shop", "amenity", "office", "craft")))
+
+
+def premise_from_reverse(data: dict, crash_lat: float, crash_lng: float) -> dict | None:
+    """Turn one Nominatim reverse result into a premise, or None without a house number."""
+    addr = data.get("address") or {}
+    num, road = addr.get("house_number"), addr.get("road")
+    if not _addr_key(num, road) or data.get("lat") is None:
+        return None
+    lat, lng = float(data["lat"]), float(data["lon"])
+    kind = "business" if _rev_commercial(data) else "residence"
+    line = f"{num} {road}"
+    name = (data.get("name") if kind == "business" else None) or line
+    p = {
+        # address-based id: interpolated (TIGER) house numbers share one OSM way id
+        "id": "nom-" + re.sub(r"[^a-z0-9]+", "-", line.lower()).strip("-"),
+        "name": name, "kind": kind, "lat": lat, "lng": lng,
+        "distance_m": round(haversine_m(crash_lat, crash_lng, lat, lng)),
+        "address": {"line": None, "city": None, "state": None, "zip": None, "full": None},
+        "phone": None, "website": None, "email": None, "sources": [],
+        "_housenumber": num, "_street": road,
+    }
+    _merge_reverse(p, addr)
+    return p
 
 
 async def _overpass(client: httpx.AsyncClient, query: str) -> list[dict]:
@@ -159,7 +234,8 @@ async def _overpass(client: httpx.AsyncClient, query: str) -> list[dict]:
     raise RuntimeError(f"Overpass unavailable: {last}")
 
 
-async def _reverse(client: httpx.AsyncClient, lat: float, lng: float) -> dict:
+async def _reverse_raw(client: httpx.AsyncClient, lat: float, lng: float) -> dict:
+    """Full Nominatim reverse result (address, class, type, lat/lon), cached by ~1 m cell."""
     key = (round(lat, 5), round(lng, 5))
     if key in _reverse_cache:
         return _reverse_cache[key]
@@ -167,9 +243,13 @@ async def _reverse(client: httpx.AsyncClient, lat: float, lng: float) -> dict:
         client, "reverse",
         {"format": "json", "lat": lat, "lon": lng, "zoom": 18, "addressdetails": 1},
     )
-    addr = (data or {}).get("address") or {}
-    _reverse_cache[key] = addr
-    return addr
+    data = data if isinstance(data, dict) else {}
+    _reverse_cache[key] = data
+    return data
+
+
+async def _reverse(client: httpx.AsyncClient, lat: float, lng: float) -> dict:
+    return (await _reverse_raw(client, lat, lng)).get("address") or {}
 
 
 def _merge_reverse(p: dict, rev: dict) -> bool:
@@ -196,11 +276,39 @@ def _complete(a: dict) -> bool:
     return all(a.get(k) for k in ("line", "city", "state", "zip"))
 
 
+async def _add_frontages(client: httpx.AsyncClient, premises: list[dict], streets: list[dict],
+                         lat: float, lng: float, radius: int) -> None:
+    """Reverse-geocode points along nearby streets to find numbered houses OSM has not mapped."""
+    known = {_addr_key(p["_housenumber"], p["_street"]) for p in premises}
+    ids = {p["id"] for p in premises}
+    calls = 0
+    for plat, plng in sample_frontages(streets, lat, lng, radius):
+        if calls >= MAX_FRONTAGE_REVERSE or len(known - {None}) >= MIN_PREMISES + 4:
+            break
+        if (round(plat, 5), round(plng, 5)) not in _reverse_cache:
+            calls += 1
+        try:
+            p = premise_from_reverse(await _reverse_raw(client, plat, plng), lat, lng)
+        except Exception:
+            continue
+        if not p or p["distance_m"] > radius * 1.5 or p["id"] in ids:
+            continue
+        key = _addr_key(p["_housenumber"], p["_street"])
+        if key in known:
+            continue
+        known.add(key)
+        ids.add(p["id"])
+        premises.append(p)
+
+
 async def businesses(lat: float, lng: float, radius: int = 100) -> dict:
     async with httpx.AsyncClient() as client:
         elements = await _overpass(client, _overpass_query(lat, lng, radius))
+        streets = [el for el in elements if "highway" in (el.get("tags") or {})]
         seen, premises = set(), []
         for el in elements:
+            if "highway" in (el.get("tags") or {}):
+                continue
             p = premise_from_element(el, lat, lng)
             if p and p["id"] not in seen and p["distance_m"] <= radius * 1.5:
                 seen.add(p["id"])
@@ -218,9 +326,16 @@ async def businesses(lat: float, lng: float, radius: int = 100) -> dict:
                     continue
                 calls += 1
             try:
-                _merge_reverse(p, await _reverse(client, p["lat"], p["lng"]))
+                data = await _reverse_raw(client, p["lat"], p["lng"])
+                _merge_reverse(p, data.get("address") or {})
+                if p["kind"] == "residence" and _rev_commercial(data):
+                    p["kind"] = "business"
             except Exception:
                 pass
+
+        if len([p for p in premises if p["address"]["line"]]) < MIN_PREMISES:
+            await _add_frontages(client, premises, streets, lat, lng, radius)
+            premises.sort(key=lambda p: p["distance_m"])
 
     out = []
     for p in premises:
