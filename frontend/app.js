@@ -297,6 +297,9 @@ function onEvent(ev) {
     refreshPin(ev.premise_id);
     renderList(); counts();
   } else if (ev.type === 'done') {
+    for (const id of Object.keys(ev.unchecked || {})) {
+      if (!S.results[id] && S.byId[id]) { S.results[id] = { premise_id: id, camera_visible: false, checked: false }; refreshPin(id); }
+    }
     finish(ev.cameras ?? S.cameras);
   } else if (ev.type === 'error') {
     status(esc(ev.message || 'Something went wrong while looking.'));
@@ -331,6 +334,7 @@ function lookLabel(p) {
   if (r.camera_visible) return '<span class="tag cam">Clear camera</span>';
   if (r.no_imagery) return '<span class="tag no">No street photos here</span>';
   if (r.skipped) return '<span class="tag no">Not looked at</span>';
+  if (r.checked === false) return '<span class="tag no">Not checked (time limit)</span>';
   if ((r.confidence ?? 0) > 0.2) return '<span class="tag no">Not sure, skipped</span>';
   return '<span class="tag no">No camera seen</span>';
 }
