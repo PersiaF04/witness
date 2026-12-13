@@ -1,22 +1,23 @@
 """List 2: AutoCua walks Street View at each premises and judges whether a camera is visible.
 
-Each premises becomes one headless AutoCua browser run, started straight in Street View
-facing the building. AutoCua pans if it needs to and reports JSON plus the final Maps URL.
+Each premises becomes one headless AutoCua browser run, started in Google's own outdoor
+Street View panorama (found by panos.find_pano) facing the building. AutoCua pans if it needs to and reports JSON plus the final Maps URL.
 We then take our own screenshot of that exact view as the evidence image.
 """
 from __future__ import annotations
 
 import asyncio
 import json
-import math
 import re
 import time
 from pathlib import Path
 
 try:
     from .evidence import mark_camera, vision_check
+    from .panos import find_pano, is_user_photo_url
 except ImportError:  # run as a script from backend/
     from evidence import mark_camera, vision_check
+    from panos import find_pano, is_user_photo_url
 
 EVIDENCE_DIR = Path(__file__).resolve().parent.parent / "evidence"
 EVIDENCE_DIR.mkdir(exist_ok=True)
@@ -24,44 +25,12 @@ MODEL = "claude-sonnet-5.5"
 MIN_CONFIDENCE = 0.7
 
 
-def bearing(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
-    """Compass bearing in degrees from point 1 to point 2."""
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dl = math.radians(lng2 - lng1)
-    x = math.sin(dl) * math.cos(p2)
-    y = math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl)
-    return (math.degrees(math.atan2(x, y)) + 360) % 360
-
-
-def offset(lat: float, lng: float, metres: float, heading: float) -> tuple[float, float]:
-    """Point `metres` away from (lat, lng) along `heading`."""
-    r = 6371000.0
-    d = metres / r
-    h = math.radians(heading)
-    p1, l1 = math.radians(lat), math.radians(lng)
-    p2 = math.asin(math.sin(p1) * math.cos(d) + math.cos(p1) * math.sin(d) * math.cos(h))
-    l2 = l1 + math.atan2(math.sin(h) * math.sin(d) * math.cos(p1), math.cos(d) - math.sin(p1) * math.sin(p2))
-    return math.degrees(p2), math.degrees(l2)
-
-
-def street_view_url(premise: dict, crash: dict) -> tuple[str, float, tuple[float, float]]:
-    """Stand ~18 m from the building on the crash side and face it."""
-    toward_crash = bearing(premise["lat"], premise["lng"], crash["lat"], crash["lng"])
-    vlat, vlng = offset(premise["lat"], premise["lng"], 18, toward_crash)
-    heading = (toward_crash + 180) % 360
-    url = (
-        "https://www.google.com/maps/@?api=1&map_action=pano"
-        f"&viewpoint={vlat:.6f},{vlng:.6f}&heading={heading:.0f}&pitch=5&fov=80"
-    )
-    return url, heading, (vlat, vlng)
-
-
 TASK = """You are checking one building for a security camera, for a law firm that must ask
 the owner to preserve crash footage. Public imagery only. Do not sign in. Do not contact anyone.
 
 1. Open this exact Street View link: {url}
-   It should open full street-level imagery facing: {name}, {address}.
-   If a photo gallery or a user photo opens instead of the street view, close it and open the link again.
+   This link opens Google's own outdoor Street View facing the building: {name}, {address}.
+   Do not leave this panorama; only pan and zoom.
 2. Look at the building front. Pan left and right a little if needed (at most 4 pans). Zoom in on anything that might be a camera.
 3. Finish with done, whose value is ONLY this JSON:
 {{"camera_visible": true or false, "where": "where on the building, in plain words",
@@ -90,9 +59,11 @@ STREET_VIEW_URL = re.compile(r",\d+a,|!1e1")  # @lat,lng,3a,... or data=!3m..!1e
 
 
 def screenshot_urls(final_url: str | None, fallback: str) -> list[str]:
-    """AutoCua's final @lat,lng,...,h,t/data=!3m URL pins the exact panorama: try it first."""
+    """AutoCua's final @lat,lng,...,h,t/data=!3m URL pins the exact panorama: try it first,
+    unless it drifted onto a user-contributed photo."""
     urls = []
-    if final_url and "google.com/maps" in final_url and "/@" in final_url:
+    if (final_url and "google.com/maps" in final_url and "/@" in final_url
+            and not is_user_photo_url(final_url)):
         urls.append(final_url)
     urls.append(fallback)
     return list(dict.fromkeys(urls))
@@ -153,12 +124,27 @@ async def _screenshot(urls: list[str], path: Path) -> bool:
     return False
 
 
-async def scan_one(premise: dict, crash: dict) -> dict:
-    url, heading, _ = street_view_url(premise, crash)
+def no_imagery_result(premise: dict) -> dict:
+    """No Google outdoor imagery: unknown, not a no-camera finding."""
+    return {"type": "result", "premise_id": premise["id"], "camera_visible": False,
+            "no_imagery": True, "where": "No public street imagery here", "confidence": 0.0,
+            "evidence_url": None, "evidence_zoom_url": None}
+
+
+async def scan_one(premise: dict, pano: dict | None) -> dict:
+    if not pano:
+        return no_imagery_result(premise)
+    url, heading = pano["url"], pano["heading"]
     task = TASK.format(url=url, name=premise.get("name") or "the building",
                        address=(premise.get("address") or {}).get("full", ""))
     verdict = _parse(await asyncio.to_thread(_run_autocua, task))
-    urls = screenshot_urls(verdict.get("url"), url)
+    # AutoCua drifted onto a user photo (shop interior): its verdict is about the wrong image.
+    # Re-shoot our own pano and let the vision check alone decide.
+    drifted = is_user_photo_url(verdict.get("url"))
+    if drifted:
+        print(f"[witness] AutoCua left the panorama for a user photo at {premise['id']}; "
+              "using the vision check on our pano only", flush=True)
+    urls = [url] if drifted else screenshot_urls(verdict.get("url"), url)
     stem = f"{re.sub(r'[^a-zA-Z0-9-]', '_', str(premise['id']))}-{int(time.time())}"
     evidence, zoom = EVIDENCE_DIR / f"{stem}.png", EVIDENCE_DIR / f"{stem}-zoom.png"
     shot = await _screenshot(urls, evidence)
@@ -166,13 +152,17 @@ async def scan_one(premise: dict, crash: dict) -> dict:
                                                                         "confidence": 0.0, "box": None}
     zoomed = bool(shot and seen["camera_visible"] and seen["box"]
                   and await asyncio.to_thread(mark_camera, evidence, seen["box"], zoom))
-    confidence = min(float(verdict.get("confidence") or 0), seen["confidence"])
-    both = bool(verdict.get("camera_visible")) and seen["camera_visible"]
+    if drifted:
+        confidence = seen["confidence"]
+        both = seen["camera_visible"] and bool(seen["box"])
+    else:
+        confidence = min(float(verdict.get("confidence") or 0), seen["confidence"])
+        both = bool(verdict.get("camera_visible")) and seen["camera_visible"]
     return {
         "type": "result",
         "premise_id": premise["id"],
         "camera_visible": both and confidence >= MIN_CONFIDENCE and shot,
-        "where": seen.get("what") or verdict.get("where", ""),
+        "where": seen.get("what") or ("" if drifted else verdict.get("where", "")),
         "confidence": confidence,
         "evidence_url": f"/evidence/{evidence.name}" if shot else None,
         "evidence_zoom_url": f"/evidence/{zoom.name}" if zoomed else None,
@@ -211,12 +201,15 @@ async def scan(crash: dict, premises: list[dict], limit: int = 8, parallel: int 
 
     async def worker(i: int, p: dict):
         async with sem:
-            _, heading, (vlat, vlng) = street_view_url(p, crash)
-            await queue.put({"type": "walking", "premise_id": p["id"], "lat": vlat, "lng": vlng,
-                             "heading": round(heading), "index": i + 1, "total": len(todo),
-                             "name": p.get("name"), "step": "Opening Street View"})
+            pano = await asyncio.to_thread(find_pano, p["lat"], p["lng"])
+            if not pano:
+                await queue.put(no_imagery_result(p))
+                return
+            await queue.put({"type": "walking", "premise_id": p["id"], "lat": pano["lat"],
+                             "lng": pano["lng"], "heading": round(pano["heading"]), "index": i + 1,
+                             "total": len(todo), "name": p.get("name"), "step": "Opening Street View"})
             try:
-                await queue.put(await asyncio.wait_for(scan_one(p, crash), PREMISE_TIMEOUT_S))
+                await queue.put(await asyncio.wait_for(scan_one(p, pano), PREMISE_TIMEOUT_S))
             except asyncio.TimeoutError:  # the walk always moves on
                 await queue.put({"type": "result", "premise_id": p["id"], "camera_visible": False,
                                  "where": "Took too long, skipped", "confidence": 0.0,
