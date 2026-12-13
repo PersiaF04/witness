@@ -7,3 +7,4 @@ AutoCua_data/
 evidence/
 node_modules/
 data/cache/
+!frontend/static-replay/evidence/
