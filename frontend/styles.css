@@ -50,6 +50,7 @@ aside{display:flex;flex-direction:column;background:var(--panel);min-height:0}
 .row h3{margin:0;font-size:19px;line-height:1.25}
 .row p{margin:3px 0;font-size:16px;color:var(--soft)}
 .row p.where{color:var(--ink)}
+.row p.how{font-size:15px}
 .row a{color:var(--brown);word-break:break-all}
 .tag{font-size:15px;font-weight:700}
 .tag.cam{color:var(--mag)}.tag.no{color:var(--soft)}.tag.wait{color:var(--brown)}.tag.ok{color:#2b7a3d}

@@ -222,10 +222,15 @@ function renderList() {
     }
     el.innerHTML = list.map(p => {
       const r = S.results[p.id];
+      const conf = r.confidence == null ? '' : r.confidence >= .9 ? 'Very sure' : r.confidence >= .7 ? 'Confident' : 'Not sure';
+      const how = [conf, r.street_view_url
+        ? `<a href="${esc(r.street_view_url)}" target="_blank" rel="noopener">See it on Street View</a>`
+        : 'checked from the street'].filter(Boolean).join(' · ');
       return `<div class="row${S.sel === p.id ? ' on' : ''}" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.name)}, open letter">
-        <button class="thumb" data-zoom="${esc(p.id)}" title="See the photo bigger" aria-label="Enlarge street photo of ${esc(p.name)}"><img src="${esc(evidenceSrc(r.evidence_url))}" alt="Street view of ${esc(p.name)} showing the camera"></button>
+        <button class="thumb" data-zoom="${esc(p.id)}" title="See the photo bigger" aria-label="Enlarge street photo of ${esc(p.name)}"><img src="${esc(evidenceSrc(r.evidence_zoom_url || r.evidence_url))}" alt="Street view of ${esc(p.name)} showing the camera"></button>
         <div><h3>${esc(p.name)}</h3><p>${esc(p.address?.full || '')}</p>
         <p class="where"><span class="tag cam">Camera:</span> ${esc(r.where || 'seen on the front')}</p>
+        <p class="how"><span class="tag no">How we checked:</span> ${how}</p>
         ${S.approved.has(p.id) ? '<span class="tag ok">Letter approved</span>' : ''}</div></div>`;
     }).join('');
   } else {
@@ -306,9 +311,9 @@ function select(id, fromMap) {
 function zoom(id) {
   const p = S.byId[id], r = S.results[id];
   if (!p || !r) return;
-  $('zoomimg').src = evidenceSrc(r.evidence_url);
+  $('zoomimg').src = evidenceSrc(r.evidence_zoom_url || r.evidence_url);
   $('zoomimg').alt = `Street view of ${p.name} showing the camera`;
-  $('zoomcap').innerHTML = `<b>${esc(p.name)}</b>. ${esc(r.where || '')}`;
+  $('zoomcap').innerHTML = `<b>${esc(p.name)}</b>. ${esc(r.where || '')}${r.street_view_url ? ` · <a href="${esc(r.street_view_url)}" target="_blank" rel="noopener">See it on Street View</a>` : ''}`;
   const d = $('zoom');
   if (d.showModal) d.showModal(); else d.setAttribute('open', '');
 }
