@@ -2,6 +2,8 @@
 
 From a US crash location to footage-preservation letters, in minutes.
 
+**Demo video (64 s):** [docs/video/witness-demo.mp4](docs/video/witness-demo.mp4) — script in [docs/video/script.md](docs/video/script.md).
+
 ![Witness after a practice run in Austin: four premises with a camera listed with their evidence images, and a drafted preservation letter to Congress Avenue Fuel with an Approve letter button](docs/gallery/4-letter.png)
 
 Built at the Algosoup FDE Hackathon (13 Dec 2026) for the Swans "Find the footage"
