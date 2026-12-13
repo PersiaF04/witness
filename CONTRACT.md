@@ -25,6 +25,9 @@ POST /api/scan  body {"lat":..,"lng":..,"premises":[<premise objects from above>
    image both see a camera, confidence (the lower of the two) >= 0.7, and an evidence image exists.
    When the vision check boxes the camera, evidence_url has a magenta (#d6127e) ring around it and
    evidence_zoom_url is a 2x crop around the camera; otherwise evidence_zoom_url is null.
+   Mapillary (MAPILLARY_TOKEN): images within 40 m facing the premises (+-35 deg) get the same vision check
+   (no browser); a camera found there emits "source":"mapillary", "captured_at" (ms) and "street_view_url" = the
+   Mapillary viewer link. No Google pano -> AutoCua walks the Mapillary viewer; neither -> no_imagery.
    Optional "final": true -> 6 nearest named/addressed premises, 3 at once; >90 s per premises -> "Took too long, skipped".
 POST /api/warmup -> {"ok":true}  (opens Maps once, clears the consent page)
 GET /api/geocode also takes "lat lng", degrees with N/S/E/W, DMS and Google Maps URLs; out of range -> 400.
