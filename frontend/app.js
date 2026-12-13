@@ -16,7 +16,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 /* ---------- state ---------- */
 let S = fresh();
 function fresh() {
-  return { crash: null, premises: [], byId: {}, results: {}, sel: null, approved: new Set(), edits: {}, running: false, done: false, demo: false, cameras: 0, step: 0, showbiz: false, frames: {}, aviewId: null, aviewSel: null, aviewLatest: null, aviewUntil: 0, aviewFlash: 0 };
+  return { crash: null, premises: [], byId: {}, results: {}, sel: null, approved: new Set(), edits: {}, running: false, done: false, demo: false, cameras: 0, step: 0, tab: null, frames: {}, aviewId: null, aviewSel: null, aviewLatest: null, aviewUntil: 0, aviewFlash: 0 };
 }
 
 /* ---------- map (MapLibre GL, pitched 3D) ---------- */
@@ -316,7 +316,7 @@ function finish(n) {
   S.step = 3; S.cameras = n;
   const places = n === 1 ? '1 place has' : `${n} places have`;
   const letters = n === 1 ? '1 letter ready' : `${n} letters ready`;
-  status(n ? `${places} a camera. ${letters} — read each one and press Approve.` : 'No clear cameras found near the crash. Other places nearby still lists places you could contact.', { done: true });
+  status(n ? `${places} a camera. ${letters} — press Review letter on each camera, then Print approved letters.` : 'No clear cameras found near the crash. Everyone nearby lists every place you could still contact — download it as a list.', { done: true });
   $('go').disabled = false; $('go').textContent = 'Find footage';
   if (n && !S.sel) { const first = cams()[0]; if (first) select(first.id, false, true); }
   renderList(); counts();
@@ -326,49 +326,59 @@ function finish(n) {
 const cams = () => S.premises.filter(p => S.results[p.id]?.camera_visible);
 let scanSet = null;
 const scanned = () => scanSet || S.premises;
+function curTab() { return S.tab || (cams().length ? 'cams' : 'all'); }
 function counts() {
-  const el = $('biztoggle');
-  if (el) el.innerHTML = `Other places nearby (${S.premises.length - cams().length}) <span class="chev" aria-hidden="true">▾</span>`;
+  $('rt-n-cams').textContent = cams().length;
+  $('rt-n-all').textContent = S.premises.length;
+  const t = curTab();
+  $('rt-tab-cams').setAttribute('aria-selected', String(t === 'cams'));
+  $('rt-tab-all').setAttribute('aria-selected', String(t === 'all'));
 }
-function lookLabel(p) {
+function chip(p) {
   const r = S.results[p.id];
-  if (!r) return S.running ? '<span class="tag wait">Not looked at yet</span>' : '';
-  if (r.camera_visible) return '<span class="tag cam">Clear camera</span>';
-  if (r.no_imagery) return '<span class="tag no">No street photos here</span>';
-  if (r.skipped) return '<span class="tag no">Not looked at</span>';
-  if (r.checked === false) return '<span class="tag no">Not checked (time limit)</span>';
-  if ((r.confidence ?? 0) > 0.2) return '<span class="tag no">Not sure, skipped</span>';
-  return '<span class="tag no">No camera seen</span>';
+  if (!r) return S.running ? '<span class="rt-chip wait">Checking…</span>' : '<span class="rt-chip">Not checked (time limit)</span>';
+  if (r.camera_visible) return '<span class="rt-chip cam">Camera seen</span>';
+  if (r.no_imagery) return '<span class="rt-chip">No street imagery</span>';
+  if (r.skipped || r.checked === false) return '<span class="rt-chip">Not checked (time limit)</span>';
+  return '<span class="rt-chip">No camera seen</span>';
+}
+const confWords = c => c == null ? '' : c >= .9 ? 'Very sure it is a camera' : c >= .7 ? 'Fairly sure it is a camera' : 'Not sure it is a camera';
+function photoLine(r) {
+  const src = r.source === 'mapillary' ? 'Mapillary street photo' : r.street_view_url || r.evidence_url ? 'Google Street View photo' : '';
+  const when = r.captured_at ? new Date(r.captured_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short' }) : '';
+  const txt = [src, when && 'taken ' + when].filter(Boolean).join(', ');
+  const link = r.street_view_url ? ` · <a href="${esc(r.street_view_url)}" target="_blank" rel="noopener">Open it</a>` : '';
+  return txt ? `<p class="rt-src">${esc(txt)}${link}</p>` : '';
 }
 function renderList() {
   const el = $('list');
+  counts();
   if (!S.premises.length) {
     el.innerHTML = `<p class="empty">${S.crash ? 'No businesses found within 100 m of this crash.' : 'Nothing here yet — cameras and businesses will appear as we find them.'}</p>`;
     return;
   }
-  const list = cams();
-  const cards = list.length ? list.map(p => {
-    const r = S.results[p.id];
-    const conf = r.confidence == null ? '' : r.confidence >= .9 ? 'Very sure' : r.confidence >= .7 ? 'Confident' : 'Not sure';
-    const how = [conf, r.street_view_url
-      ? `<a href="${esc(r.street_view_url)}" target="_blank" rel="noopener">See it on Street View</a>`
-      : 'checked from the street'].filter(Boolean).join(' · ');
-    return `<div class="card${S.sel === p.id ? ' on' : ''}" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.name)}, open letter">
-      <button class="cimg" data-zoom="${esc(p.id)}" title="See the photo bigger" aria-label="Enlarge street photo of ${esc(p.name)}"><img src="${esc(evidenceSrc(r.evidence_zoom_url || r.evidence_url))}" alt="Street view of ${esc(p.name)} showing the camera"></button>
-      <div class="cbody"><h3>${esc(p.name)}</h3><p>${esc(p.address?.full || '')}</p>${ownerLine(p)}
-      <p class="where"><span class="tag cam">Camera:</span> ${esc(r.where || 'seen on the front')}</p>
-      <p class="how"><span class="tag no">How we checked:</span> ${how}</p>
-      ${S.approved.has(p.id) ? '<span class="tag ok">Letter approved</span>' : `<button class="go mini" data-approve="${esc(p.id)}">Approve letter</button>`}</div></div>`;
-  }).join('') : `<p class="empty">${S.running ? 'Cameras will appear here as they are found.' : 'No clear cameras found. Check <b>Other places nearby</b> for places to contact anyway.'}</p>`;
-  const others = S.premises.filter(p => !S.results[p.id]?.camera_visible)
-    .sort((a, b) => (a.distance_m ?? 0) - (b.distance_m ?? 0));
-  const biz = `<div class="bizsec"${S.showbiz ? '' : ' hidden'}>${others.map(p => `<div class="row nothumb" data-id="${esc(p.id)}">
-    <div><h3>${esc(p.name)}</h3>
-    <p>${esc(p.address?.full || 'Address not listed')}${p.distance_m != null ? ` · ${Math.round(p.distance_m)} m from the crash` : ''}</p>
-    <p>${p.phone ? `<a href="tel:${esc(p.phone.replace(/[^+\d]/g, ''))}">${esc(p.phone)}</a>` : 'No phone listed'}</p>
-    ${ownerLine(p)}<p>${p.website ? `<a href="${esc(p.website)}" target="_blank" rel="noopener">${esc(p.website.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : 'No website listed'}</p>
-    ${lookLabel(p)}</div></div>`).join('')}</div>`;
-  el.innerHTML = cards + biz;
+  const list = cams(), approved = list.filter(p => S.approved.has(p.id)).length;
+  if (curTab() === 'cams') {
+    const head = `<div class="rt-head"><span>${list.length} ${list.length === 1 ? 'camera' : 'cameras'} · ${approved} ${approved === 1 ? 'letter' : 'letters'} approved</span><button type="button" class="go rt-act" data-act="print">Print approved letters</button></div>`;
+    const cards = list.length ? list.map(p => {
+      const r = S.results[p.id];
+      return `<div class="rt-card${S.sel === p.id ? ' on' : ''}" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.name)}, show on map">
+      <button class="rt-img" data-zoom="${esc(p.id)}" title="See the full photo" aria-label="See the full street photo of ${esc(p.name)}"><img src="${esc(evidenceSrc(r.evidence_zoom_url || r.evidence_url))}" alt="Close-up of the camera at ${esc(p.name)}"></button>
+      <div class="rt-body"><h3>${esc(p.name)}</h3><p class="rt-addr">${esc(p.address?.full || 'Address not listed')}</p>${ownerLine(p)}
+      <p class="rt-where">Camera: ${esc(r.where || 'seen on the front')}</p>${photoLine(r)}
+      ${r.confidence != null ? `<p class="rt-conf">${confWords(r.confidence)}</p>` : ''}
+      ${S.approved.has(p.id) ? '<span class="tag ok">Letter approved</span> ' : ''}<button type="button" class="go rt-review" data-review="${esc(p.id)}">Review letter</button></div></div>`;
+    }).join('') : `<p class="empty">${S.running ? 'Cameras will appear here as they are found.' : 'No clear cameras found. <b>Everyone nearby</b> lists places you could contact anyway.'}</p>`;
+    el.innerHTML = head + cards;
+    return;
+  }
+  const all = S.premises.slice().sort((a, b) => (a.distance_m ?? 0) - (b.distance_m ?? 0));
+  const head = `<div class="rt-head"><span>${all.length} ${all.length === 1 ? 'place' : 'places'} within ${RADIUS} m</span><button type="button" class="go rt-act" data-act="csv">Download list (CSV)</button></div>`;
+  el.innerHTML = head + all.map(p => `<div class="rt-row${S.sel === p.id ? ' on' : ''}" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.name)}, show on map">
+    <div class="rt-rmain"><h3>${esc(p.name)}</h3>${chip(p)}</div>
+    <p>${esc(p.address?.full || 'Address not listed')}${p.distance_m != null ? ` · ${Math.round(p.distance_m)} m` : ''}</p>
+    <p>${p.phone ? `<a href="tel:${esc(p.phone.replace(/[^+\d]/g, ''))}">${esc(p.phone)}</a>` : 'No phone'}${p.website ? ` · <a href="${esc(p.website)}" target="_blank" rel="noopener">${esc(p.website.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : ''}</p>
+    ${ownerLine(p)}</div>`).join('');
 }
 
 function ownerLine(p) { return p.owner_of_record?.name ? `<p class="owner">Owner of record: ${esc(p.owner_of_record.name)}</p>` : ''; }
@@ -428,10 +438,7 @@ function select(id, fromMap, quiet) {
   if (prev) refreshPin(prev);
   refreshPin(id);
   const p = S.byId[id];
-  if (p && fromMap && !S.results[id]?.camera_visible && !S.showbiz) {
-    S.showbiz = true;
-    $('biztoggle').setAttribute('aria-expanded', 'true');
-  }
+  if (p && fromMap && !S.results[id]?.camera_visible) S.tab = 'all';
   if (p && pins[id]) showTip(id);
   renderList(); renderLetter();
   const row = document.querySelector(`[data-id="${CSS.escape(id)}"]`);
@@ -451,26 +458,28 @@ function zoom(id) {
 }
 
 /* ---------- events ---------- */
-$('biztoggle').addEventListener('click', () => {
-  S.showbiz = !S.showbiz;
-  $('biztoggle').setAttribute('aria-expanded', String(S.showbiz));
-  renderList();
-});
+for (const [t, id] of [['cams', 'rt-tab-cams'], ['all', 'rt-tab-all']]) $(id).addEventListener('click', () => { S.tab = t; renderList(); });
 $('list').addEventListener('click', e => {
+  const act = e.target.closest('[data-act]');
+  if (act) { e.stopPropagation(); $(act.dataset.act === 'csv' ? 'tab-csv' : 'printbtn')?.click(); return; }
   const z = e.target.closest('[data-zoom]');
   if (z) { e.stopPropagation(); select(z.dataset.zoom, false, true); zoom(z.dataset.zoom); return; }
-  const ap = e.target.closest('[data-approve]');
-  if (ap) { e.stopPropagation(); saveEdit(); select(ap.dataset.approve, false, true); S.approved.add(ap.dataset.approve); afterApprove(); return; }
+  const rv = e.target.closest('[data-review]');
+  if (rv) {
+    e.stopPropagation(); select(rv.dataset.review);
+    status(`Read the letter to <b>${esc(S.byId[rv.dataset.review]?.name || '')}</b>, change anything, then press Approve.`, { done: true });
+    return;
+  }
   if (e.target.closest('a')) return;
   const row = e.target.closest('[data-id]');
   if (!row) return;
   const id = row.dataset.id;
-  select(id);
+  select(id, false, true);
   const p = S.byId[id];
   if (p) panToPremise(p);
 });
 $('list').addEventListener('keydown', e => {
-  if ((e.key === 'Enter' || e.key === ' ') && (e.target.classList.contains('row') || e.target.classList.contains('card'))) { e.preventDefault(); select(e.target.dataset.id); }
+  if ((e.key === 'Enter' || e.key === ' ') && (e.target.classList.contains('rt-row') || e.target.classList.contains('rt-card'))) { e.preventDefault(); select(e.target.dataset.id); }
 });
 function afterApprove() {
   renderList(); renderLetter();
@@ -506,7 +515,7 @@ $('f').addEventListener('submit', e => {
 function reset() {
   S = fresh(); scanSet = null; scanTotal = 0; scanIdx = 0;
   clearMap();
-  $('letter').hidden = true; $('biztoggle').setAttribute('aria-expanded', 'false');
+  $('letter').hidden = true;
   window.LetterDrawer?.close();
   $('aview').hidden = true; $('aview').classList.remove('found');
   counts(); renderList();
