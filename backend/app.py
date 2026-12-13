@@ -4,6 +4,7 @@ Run from the repo root:  python -m uvicorn backend.app:app --port 8787
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -11,10 +12,14 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from backend import cache
 from backend import scan as scanner
 
 ROOT = Path(__file__).resolve().parent.parent
 app = FastAPI(title="Witness")
+ENRICH_WAIT_S = 8.0
+REPLAY_GAP_S = 1.2
+_background: dict[str, asyncio.Task] = {}  # enrichment still running, by cache key
 
 
 def _places():
@@ -36,14 +41,41 @@ async def geocode(q: str):
         raise HTTPException(404, f"Could not find that place: {e}") from e
 
 
-@app.get("/api/businesses")
-async def businesses(lat: float, lng: float, radius: int = 100, enrich: bool = True):
-    found = await _places().businesses(lat, lng, radius)
-    if enrich:
-        from backend.enrich import enrich as fill_contacts
+async def _enrich_and_cache(found: dict, lat: float, lng: float, radius: int) -> dict:
+    from backend.enrich import enrich as fill_contacts
 
-        found["premises"] = await fill_contacts(found["premises"], {"lat": lat, "lng": lng})
-    return found
+    out = {**found, "premises": await fill_contacts(found["premises"], {"lat": lat, "lng": lng}),
+           "enriched": True}
+    cache.put_businesses(lat, lng, radius, out, enriched=True)
+    return out
+
+
+@app.get("/api/businesses")
+async def businesses(lat: float, lng: float, radius: int = 100, enrich: bool = True, fresh: bool = False):
+    hit = None if fresh else cache.get_businesses(lat, lng, radius, enriched=False)
+    if hit and (hit.get("enriched") or not enrich):
+        return hit
+    if hit:  # plain list on disk, enrichment never finished: skip the slow Overpass/Nominatim step
+        found = {k: v for k, v in hit.items() if k != "enriched"}
+    else:
+        found = await _places().businesses(lat, lng, radius)
+        cache.put_businesses(lat, lng, radius, {**found, "enriched": False}, enriched=False)
+    plain = {**found, "enriched": False}
+    if not enrich:
+        return plain
+    k = cache.key(lat, lng, radius)
+    task = _background.get(k)
+    if task is None or task.done():
+        task = asyncio.create_task(_enrich_and_cache(found, lat, lng, radius))
+        _background[k] = task
+        task.add_done_callback(lambda t, k=k: _background.pop(k, None) if _background.get(k) is t else None)
+    try:
+        # shield: a timeout returns the plain list but enrichment carries on into the cache
+        return await asyncio.wait_for(asyncio.shield(task), ENRICH_WAIT_S)
+    except asyncio.TimeoutError:
+        return plain
+    except Exception:
+        return plain
 
 
 @app.post("/api/scan")
@@ -53,9 +85,22 @@ async def scan(request: Request):
     premises = body.get("premises") or []
     limit = int(body.get("limit", 8))
 
+    cached = None if body.get("fresh") and not body.get("replay") else cache.get_scan(crash["lat"], crash["lng"])
+
     async def events():
+        if cached:
+            for i, ev in enumerate(cached):
+                if i and ev.get("type") in ("walking", "done"):
+                    await asyncio.sleep(REPLAY_GAP_S)
+                elif ev.get("type") == "result":
+                    await asyncio.sleep(REPLAY_GAP_S / 2)
+                yield f"data: {json.dumps({**ev, 'replay': True})}\n\n"
+            return
+        seen: list[dict] = []
         async for ev in scanner.scan(crash, premises, limit=limit):
+            seen.append(ev)
             yield f"data: {json.dumps(ev)}\n\n"
+        cache.put_scan(crash["lat"], crash["lng"], seen)
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
