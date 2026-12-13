@@ -295,7 +295,7 @@ function renderLetter() {
 }
 function saveEdit() {
   const t = $('lettertext');
-  if (t && S.sel) S.edits[S.sel] = t.value;
+  if (t && S.sel && !$('letter').hidden) S.edits[S.sel] = t.value;
 }
 function select(id, fromMap) {
   saveEdit();
