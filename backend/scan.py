@@ -13,6 +13,11 @@ import re
 import time
 from pathlib import Path
 
+try:
+    from .evidence import mark_camera, vision_check
+except ImportError:  # run as a script from backend/
+    from evidence import mark_camera, vision_check
+
 EVIDENCE_DIR = Path(__file__).resolve().parent.parent / "evidence"
 EVIDENCE_DIR.mkdir(exist_ok=True)
 MODEL = "claude-sonnet-5.5"
@@ -80,26 +85,72 @@ def _parse(result) -> dict:
     return {"camera_visible": False, "where": "Could not read the agent's answer", "confidence": 0.0}
 
 
-async def _screenshot(url: str, path: Path) -> bool:
+NO_IMAGERY = re.compile(r"No Street View imagery|imagery (is )?not available", re.I)
+STREET_VIEW_URL = re.compile(r",\d+a,|!1e1")  # @lat,lng,3a,... or data=!3m..!1e1 means a panorama
+
+
+def screenshot_urls(final_url: str | None, fallback: str) -> list[str]:
+    """AutoCua's final @lat,lng,...,h,t/data=!3m URL pins the exact panorama: try it first."""
+    urls = []
+    if final_url and "google.com/maps" in final_url and "/@" in final_url:
+        urls.append(final_url)
+    urls.append(fallback)
+    return list(dict.fromkeys(urls))
+
+
+async def _shoot(page, url: str, path: Path) -> bool:
+    await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+    for label in ("Reject all", "Accept all"):  # consent wall, decline where offered
+        btn = page.get_by_role("button", name=label)
+        if await btn.count():
+            await btn.first.click()
+            await page.wait_for_load_state("domcontentloaded")
+            await page.goto(url, wait_until="domcontentloaded", timeout=30000)  # consent drops the URL
+            break
+    await page.wait_for_timeout(6000)
+    if not STREET_VIEW_URL.search(page.url):
+        print(f"[witness] not a Street View page for {url} (landed on {page.url[:120]})", flush=True)
+        return False
+    # Maps shows the "No Street View imagery" toast even over real user panoramas, so hide it
+    # and judge by the pixels below: a black frame means there really is no imagery.
+    await page.get_by_text(NO_IMAGERY).evaluate_all(
+        "els => els.forEach(e => { const t = e.closest('[role=alert],[role=status]');"
+        " if (t) t.style.visibility = 'hidden'; })")
+    await page.mouse.move(640, 790)  # park the pointer so no hover tooltips cover the view
+    await page.add_style_tag(content="#omnibox-container,#titlecard,[role=tooltip]"
+                             "{visibility:hidden!important}")
+    await page.wait_for_timeout(800)
+    await page.screenshot(path=str(path))
+    from PIL import Image, ImageStat
+
+    with Image.open(path) as im:
+        lum = ImageStat.Stat(im.convert("L")).mean[0]
+        if lum < 25 or lum > 245:
+            print(f"[witness] blank frame (luminance {lum:.0f}), no Street View imagery at {url}", flush=True)
+            return False
+    return True
+
+
+async def _screenshot(urls: list[str], path: Path) -> bool:
+    """Screenshot the first URL that shows real Street View imagery. Logs every failure."""
     try:
         from playwright.async_api import async_playwright
 
         async with async_playwright() as p:
             browser = await p.chromium.launch(channel="chrome", headless=True)
-            page = await browser.new_page(viewport={"width": 1280, "height": 800})
-            await page.goto(url, wait_until="domcontentloaded", timeout=30000)
-            for label in ("Reject all", "Accept all"):  # consent wall, decline where offered
-                btn = page.get_by_role("button", name=label)
-                if await btn.count():
-                    await btn.first.click()
-                    break
-            await page.wait_for_timeout(5000)
-            await page.screenshot(path=str(path))
-            await browser.close()
-        return True
+            try:
+                page = await browser.new_page(viewport={"width": 1280, "height": 800}, locale="en-GB")
+                for url in urls:
+                    try:
+                        if await _shoot(page, url, path):
+                            return True
+                    except Exception as e:
+                        print(f"[witness] screenshot of {url} failed: {type(e).__name__}: {e}", flush=True)
+            finally:
+                await browser.close()
     except Exception as e:
         print(f"[witness] evidence screenshot failed: {type(e).__name__}: {e}", flush=True)
-        return False
+    return False
 
 
 async def scan_one(premise: dict, crash: dict) -> dict:
@@ -107,20 +158,25 @@ async def scan_one(premise: dict, crash: dict) -> dict:
     task = TASK.format(url=url, name=premise.get("name") or "the building",
                        address=(premise.get("address") or {}).get("full", ""))
     verdict = _parse(await asyncio.to_thread(_run_autocua, task))
-    final_url = verdict.get("url") or url
-    if "google.com/maps" not in final_url:
-        final_url = url
-    evidence = EVIDENCE_DIR / f"{re.sub(r'[^a-zA-Z0-9-]', '_', str(premise['id']))}-{int(time.time())}.png"
-    shot = await _screenshot(final_url, evidence)
-    confidence = float(verdict.get("confidence") or 0)
+    urls = screenshot_urls(verdict.get("url"), url)
+    stem = f"{re.sub(r'[^a-zA-Z0-9-]', '_', str(premise['id']))}-{int(time.time())}"
+    evidence, zoom = EVIDENCE_DIR / f"{stem}.png", EVIDENCE_DIR / f"{stem}-zoom.png"
+    shot = await _screenshot(urls, evidence)
+    seen = await asyncio.to_thread(vision_check, evidence) if shot else {"camera_visible": False,
+                                                                        "confidence": 0.0, "box": None}
+    zoomed = bool(shot and seen["camera_visible"] and seen["box"]
+                  and await asyncio.to_thread(mark_camera, evidence, seen["box"], zoom))
+    confidence = min(float(verdict.get("confidence") or 0), seen["confidence"])
+    both = bool(verdict.get("camera_visible")) and seen["camera_visible"]
     return {
         "type": "result",
         "premise_id": premise["id"],
-        "camera_visible": bool(verdict.get("camera_visible")) and confidence >= MIN_CONFIDENCE and shot,
-        "where": verdict.get("where", ""),
+        "camera_visible": both and confidence >= MIN_CONFIDENCE and shot,
+        "where": seen.get("what") or verdict.get("where", ""),
         "confidence": confidence,
         "evidence_url": f"/evidence/{evidence.name}" if shot else None,
-        "street_view_url": final_url,
+        "evidence_zoom_url": f"/evidence/{zoom.name}" if zoomed else None,
+        "street_view_url": urls[0],
         "heading": heading,
     }
 
