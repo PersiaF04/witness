@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;width:1440px;height:900px;background:#bfe3ee;font-family:Overpass,sans-serif;color:#13242e}
+body{display:flex;flex-direction:column;justify-content:center;padding:0 140px;box-sizing:border-box;position:relative;overflow:hidden}
+.grid{position:absolute;inset:0;background-image:linear-gradient(#13242e14 1px,transparent 1px),linear-gradient(90deg,#13242e14 1px,transparent 1px);background-size:60px 60px}
+.ring{position:absolute;right:150px;top:170px;width:220px;height:220px;border:10px solid #d6127e;border-radius:50%}
+.kick{font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#d6127e;font-size:26px;margin:0 0 18px;position:relative}
+h1{font-size:120px;font-weight:800;margin:0;line-height:1;position:relative}
+p{font-size:46px;font-weight:600;line-height:1.25;margin:28px 0 0;max-width:1000px;position:relative}
+.small{font-size:30px;font-weight:400}
+.url{font-weight:800;font-size:44px;border-bottom:6px solid #d6127e;display:inline-block}
+</style></head><body><div class="grid"></div><div id="c"></div>
+<script>
+const k=new URLSearchParams(location.search).get('k');
+const C={
+hook:`<style>body{background:#0b151b}.grid,.ring{display:none}#t{color:#fff;font-size:64px;font-weight:600;margin:0}#t i{display:inline-block;width:5px;height:64px;background:#d6127e;vertical-align:-8px;margin-left:6px;animation:b 1s steps(1) infinite}@keyframes b{50%{opacity:0}}</style><p id="t"></p>`,
+close:`<div class="ring" style="top:90px;right:110px;width:150px;height:150px;border-width:8px"></div><h1 style="font-size:92px">Every crash has a witness.</h1><p style="font-size:64px;font-weight:800;color:#d6127e;margin-top:18px">Witness finds it.</p><p style="margin-top:60px"><span class="url">github.com/PersiaF04/witness</span></p><p class="small">Built at the Algosoup FDE hack for Swans: find the footage.</p>`,
+title:`<div class="ring"></div><p class="kick">Algosoup FDE hack · Swans</p><h1>Witness</h1><p>Find the crash footage before it's overwritten.</p>`,
+problem:`<p class="kick">The problem</p><p style="font-size:54px;margin-top:0">The video that proves fault sits on a shop's or a neighbour's camera.</p><p>It gets overwritten in days.</p><p class="small">Today a paralegal hunts for it by hand on Street View — and usually it gets skipped.</p>`,
+end:`<div class="ring"></div><p class="kick">Witness</p><h1 style="font-size:84px">Swans automated list 1.<br>We built list 2.</h1><p class="small">An AI agent walks the street, finds the cameras and drafts the letters. A person approves every one.</p><p><span class="url">github.com/PersiaF04/witness</span></p>`};
+document.getElementById('c').outerHTML=C[k];
+if(k==='hook'){const s="Somewhere on this street, a camera saw the crash.",el=document.getElementById('t');let i=0;setTimeout(function f(){el.innerHTML=s.slice(0,++i)+'<i></i>';if(i<s.length)setTimeout(f,48)},500);}
+</script></body></html>
