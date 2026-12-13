@@ -5,7 +5,9 @@
 const params = new URLSearchParams(location.search);
 const FORCE_DEMO = params.has('demo');
 // Served by the backend at "/", so the API is same-origin. When opened from disk, try the default backend port.
-const API = params.get('api') || (location.protocol === 'file:' ? 'http://127.0.0.1:8787' : '');
+const API = params.get('api') || window.WITNESS_API || (location.protocol === 'file:' ? 'http://127.0.0.1:8787' : '');
+// Static hosts run offline (recorded/practice) unless config.js names a backend that answers /api/health.
+let OFFLINE = FORCE_DEMO;
 const RADIUS = 100;
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -208,14 +210,19 @@ function status(html, opts = {}) {
 /* ---------- API ---------- */
 async function getJSON(path) {
   const r = await fetch(API + path, { headers: { Accept: 'application/json' } });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
+  if (!r.ok) throw await httpError(r);
   return r.json();
+}
+async function httpError(r) { // a 429 carries plain words for the person (public demo limit)
+  const e = new Error('HTTP ' + r.status);
+  if (r.status === 429) e.limited = (await r.json().catch(() => ({}))).detail || 'Live scans are limited right now.';
+  return e;
 }
 async function scanStream(body, onEvent) {
   const r = await fetch(API + '/api/scan', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(body)
   });
-  if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+  if (!r.ok || !r.body) throw await httpError(r);
   const reader = r.body.getReader(), dec = new TextDecoder();
   let buf = '';
   for (;;) {
@@ -586,7 +593,7 @@ async function run(q) {
   reset();
   S.running = true; S.step = 1;
   const go = $('go'); go.disabled = true; go.textContent = 'Looking…';
-  if (FORCE_DEMO) return runDemo(q);
+  if (OFFLINE) return runDemo(q);
 
   status('Finding the crash on the map…', { busy: true });
   let crash, premises;
@@ -600,6 +607,7 @@ async function run(q) {
     premises = b.premises || [];
     if (b.enriched === false) refreshContacts(crash);
   } catch (err) {
+    if (err.limited) return stopLimited(err);
     if (!/^HTTP /.test(err.message)) {
       console.warn('Backend not reachable, showing practice run', err);
       return runDemo(q, true);
@@ -621,6 +629,7 @@ async function run(q) {
     await scanStream({ lat: crash.lat, lng: crash.lng, premises, limit, final }, onEvent);
   } catch (err) {
     console.warn('Scan stopped', err);
+    if (err.limited) return stopLimited(err);
     if (!S.done && !Object.keys(S.results).length) {
       S.running = false;
       status('The camera check lost its connection before it found anything. Press <b>Find footage</b> to try again.');
@@ -629,6 +638,12 @@ async function run(q) {
     }
   }
   if (!S.done) finish(S.cameras);
+}
+
+function stopLimited(err) {
+  S.running = false;
+  status(esc(err.limited) + '.');
+  $('go').disabled = false; $('go').textContent = 'Find footage';
 }
 
 /* ---------- demo mode: scripted replay ---------- */
@@ -716,7 +731,7 @@ function renderPresets(list) {
 }
 async function loadPresets() {
   renderPresets(PRESETS);
-  if (FORCE_DEMO) return;
+  if (OFFLINE) return;
   try {
     const r = await getJSON('/api/crashes');
     const list = (Array.isArray(r) ? r : r.crashes || []).map(normPreset).filter(Boolean);
@@ -737,7 +752,20 @@ window.__witness = {
   edits: () => S.edits,
   letterText
 };
-renderList(); counts(); loadPresets();
-if (FORCE_DEMO) status('Practice run is on. Press <b>Find footage</b> to watch it.');
-if (params.has('autorun')) $('f').requestSubmit();
+async function pickMode() { // static host + configured backend: go live when it answers within 3 s
+  if (!OFFLINE || params.has('demo') || !window.WITNESS_API) return;
+  try {
+    const r = await fetch(API + '/api/health', { signal: AbortSignal.timeout(3000) });
+    if (r.ok && (await r.json()).ok) OFFLINE = false;
+  } catch { /* stay on the recorded run */ }
+}
+renderList(); counts();
+pickMode().then(() => {
+  const b = document.createElement('span');
+  b.className = 'mode-badge'; b.textContent = OFFLINE ? 'Recorded run' : 'Live';
+  document.querySelector('.brand h1')?.append(' ', b);
+  loadPresets();
+  if (OFFLINE) status('Practice run is on. Press <b>Find footage</b> to watch it.');
+  if (params.has('autorun')) $('f').requestSubmit();
+});
 })();

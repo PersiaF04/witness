@@ -273,3 +273,4 @@ input{padding:10px 14px}
   .legend{left:8px;right:8px;bottom:8px;gap:2px 12px}
   .legend .sep{display:none}
 }
+.mode-badge{font-size:.5em;font-weight:500;color:#6b6b6b;border:1px solid currentColor;border-radius:3px;padding:0 .35em;vertical-align:middle;letter-spacing:0}
