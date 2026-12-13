@@ -1,0 +1,7 @@
+[
+  {"id": 1, "lat": 30.2496, "lng": -97.7494, "area": "South Congress Ave, Austin, TX", "street": "Commercial"},
+  {"id": 2, "lat": 33.5093, "lng": -112.0475, "area": "Camelback Rd and 16th St, Phoenix, AZ", "street": "Commercial"},
+  {"id": 3, "lat": 33.7815, "lng": -84.3836, "area": "Peachtree St, Midtown Atlanta, GA", "street": "Commercial"},
+  {"id": 4, "lat": 29.7966, "lng": -95.3985, "area": "W 14th St, Houston Heights, TX", "street": "Residential"},
+  {"id": 5, "lat": 40.0384, "lng": -83.0153, "area": "Arden Rd, Clintonville, Columbus, OH", "street": "Residential"}
+]

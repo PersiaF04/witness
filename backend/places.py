@@ -16,9 +16,24 @@ import httpx
 UA = {"User-Agent": "witness-hackathon/0.1"}
 NOMINATIM = "https://nominatim.openstreetmap.org"
 OVERPASS_URLS = [
-    "https://overpass-api.de/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",  # fastest in testing
+    "https://overpass-api.de/api/interpreter",  # often at capacity (502)
     "https://overpass.kumi.systems/api/interpreter",
 ]
+# The five crash locations Swans gave (hardcoded copy for GET /api/crashes; #1 is the default/demo).
+CRASHES = [
+    {"id": 1, "label": "Austin · South Congress", "lat": 30.2496, "lng": -97.7494,
+     "address": "South Congress Ave, Austin TX", "area": "commercial"},
+    {"id": 2, "label": "Phoenix · Camelback & 16th", "lat": 33.5093, "lng": -112.0475,
+     "address": "Camelback Rd & 16th St, Phoenix AZ", "area": "commercial"},
+    {"id": 3, "label": "Atlanta · Midtown", "lat": 33.7815, "lng": -84.3836,
+     "address": "Peachtree St, Midtown Atlanta GA", "area": "commercial"},
+    {"id": 4, "label": "Houston · Heights", "lat": 29.7966, "lng": -95.3985,
+     "address": "W 14th St, Houston Heights TX", "area": "residential"},
+    {"id": 5, "label": "Columbus · Clintonville", "lat": 40.0384, "lng": -83.0153,
+     "address": "Arden Rd, Clintonville, Columbus OH", "area": "residential"},
+]
+
 MAX_PREMISES = 25
 MAX_REVERSE = 15
 RESIDENTIAL_BUILDINGS = {"house", "residential", "detached", "apartments", "semidetached_house", "terrace", "bungalow"}
@@ -127,14 +142,20 @@ def _overpass_query(lat: float, lng: float, radius: int) -> str:
 
 
 async def _overpass(client: httpx.AsyncClient, query: str) -> list[dict]:
+    """Try each mirror; mirrors return 200 + HTML on internal errors, so require JSON."""
     last: Exception | None = None
-    for url in OVERPASS_URLS:
-        try:
-            resp = await client.post(url, data={"data": query}, headers=UA, timeout=40)
-            resp.raise_for_status()
-            return resp.json().get("elements", [])
-        except Exception as exc:  # try the mirror
-            last = exc
+    for attempt in range(2):
+        for url in OVERPASS_URLS:
+            try:
+                resp = await client.post(url, data={"data": query}, headers=UA, timeout=40)
+                resp.raise_for_status()
+                if "json" not in resp.headers.get("content-type", ""):
+                    raise RuntimeError(f"{url} returned non-JSON (server error)")
+                return resp.json().get("elements", [])
+            except Exception as exc:  # try the next mirror
+                last = exc
+        if attempt == 0:
+            await asyncio.sleep(3)
     raise RuntimeError(f"Overpass unavailable: {last}")
 
 
