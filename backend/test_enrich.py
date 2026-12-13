@@ -64,7 +64,7 @@ class MergeRules(unittest.TestCase):
 
         prem = [biz(), biz(id="r1", kind="residence"), biz(id="bad"),
                 biz(id="full", phone="1", website="x", address={"zip": "78704"})]
-        with mock.patch.object(E, "_ask_claude", fake):
+        with mock.patch.object(E, "_ask_claude", fake), mock.patch.object(E.westkite, "_key", lambda: None):
             out = asyncio.run(E.enrich(prem, {"lat": 30, "lng": -97}))
         self.assertEqual(sorted(calls), ["b1", "bad"])
         self.assertEqual(out[0]["address"]["zip"], "78704")

@@ -198,12 +198,20 @@ def merge(p: dict, found: dict | None, seen_urls: set[str] | None = None) -> dic
 
 
 try:
+    from backend import westkite
     from backend.sitescrape import scrape_contacts
 except ImportError:  # tests import this module with backend/ on sys.path
+    import westkite
     from sitescrape import scrape_contacts
 
 
 async def enrich(premises: list[dict], crash: dict, limit: int = 15) -> list[dict]:
+    # Property records (owner of record) run alongside the contact lookups.
+    await asyncio.gather(_contacts(premises, crash, limit), westkite.enrich(premises))
+    return premises
+
+
+async def _contacts(premises: list[dict], crash: dict, limit: int) -> None:
     # Fast first: read the business's own site, then web-search what is still missing.
     await scrape_contacts(premises)
     targets = [p for p in premises if needs_lookup(p) and not (p.get("phone") and p.get("website"))]
@@ -221,4 +229,3 @@ async def enrich(premises: list[dict], crash: dict, limit: int = 15) -> list[dic
 
     await asyncio.gather(*(one(p) for p in targets))
     await scrape_contacts([p for p in targets if id(p) in no_site and p.get("website")])
-    return premises

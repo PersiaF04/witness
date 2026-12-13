@@ -8,7 +8,16 @@ GET /api/businesses?lat=&lng=&radius=100   (List 1)
     "lat":..,"lng":..,"distance_m":42,
     "address":{"line":"1001 Westheimer Rd","city":"Houston","state":"TX","zip":"77006","full":"1001 Westheimer Rd, Houston, TX 77006"},
     "phone":"+1 713 ...|null","website":"https://...|null","email":null,
-    "sources":["openstreetmap","nominatim"]}]}
+    "sources":["openstreetmap","nominatim","westkite"],
+    "owner_of_record":{"name":"1401 S CONGRESS LLC","type":"llc",   (West Kite property records; absent if unknown)
+       "mailing_address":"803 W ELIZABETH ST, AUSTIN, TX 78704",
+       "registered_agent":{"name":"..","address":"..|null"},        (companies only, state registry)
+       "officers":[{"name":"..","title":"Manager"}]},                (names and titles only)
+    "property":{"type":"Retail","sqft":1099},
+    "westkite_occupants":["Sabah Shoes LLC","Imogene and Willie"]}]}   (business names registered at the parcel)
+   West Kite (WESTKITE_API_KEY) only adds these fields; it never overwrites address or phone. Only
+   /v1/properties and /v1/owners/{name}/officers are called, never /v1/research or /v1/contacts.
+   The letter is addressed to the business and cc's the owner of record (c/o registered agent for companies).
 
 POST /api/scan  body {"lat":..,"lng":..,"premises":[<premise objects from above>], "limit":8}   (List 2)
 -> text/event-stream, one JSON per "data:" line:
