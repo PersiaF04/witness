@@ -111,6 +111,7 @@ dialog form{text-align:right;margin-bottom:8px}
   .mapwrap{height:55vh;border-right:0;border-bottom:1px solid var(--line)}
   .status{left:12px;right:12px;top:76px;font-size:16px}
   .aview{left:0;right:0;bottom:0;width:auto;border-radius:10px 10px 0 0;border-bottom:0}
+  .maplibregl-ctrl-group{display:none}
   .aview img{height:132px;aspect-ratio:auto}
   .tabs button{flex:1 1 45%;min-width:150px}
   .list{max-height:none}

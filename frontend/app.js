@@ -29,7 +29,7 @@ try {
     center: [-98.35, 39.5], zoom: 3, maxPitch: 75, attributionControl: { compact: true }
   });
 } catch (e) { console.warn('3D map unavailable', e); MAP_OK = false; map = NOOP; }
-map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-left');
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const srcData = { radius: EMPTY, premises: EMPTY };
 function setSrc(id, data) { srcData[id] = data; const s = map.getSource(id); if (s) s.setData(data); }
@@ -437,7 +437,7 @@ function select(id, fromMap) {
 function zoom(id) {
   const p = S.byId[id], r = S.results[id];
   if (!p || !r) return;
-  $('zoomimg').src = evidenceSrc(r.evidence_zoom_url || r.evidence_url);
+  $('zoomimg').src = evidenceSrc(r.evidence_url || r.evidence_zoom_url);
   $('zoomimg').alt = `Street view of ${p.name} showing the camera`;
   $('zoomcap').innerHTML = `<b>${esc(p.name)}</b>. ${esc(r.where || '')}${r.street_view_url ? ` · <a href="${esc(r.street_view_url)}" target="_blank" rel="noopener">See it on Street View</a>` : ''}`;
   const d = $('zoom');
