@@ -52,7 +52,13 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);mi
 .agent .ring{position:absolute;left:0;top:0;width:24px;height:24px;border-radius:50%;background:var(--mag);opacity:.5;animation:ring 1.4s ease-out infinite}
 .agent .lab{position:absolute;left:28px;top:2px;white-space:nowrap;background:var(--mag);color:#fff;font:700 12px Overpass,sans-serif;padding:1px 7px;border-radius:4px}
 @keyframes ring{from{transform:scale(1);opacity:.55}to{transform:scale(2.6);opacity:0}}
-.leaflet-container{font-family:Overpass,system-ui,sans-serif}
+.maplibregl-map{font-family:Overpass,system-ui,sans-serif}
+.crash-mk{position:relative;width:28px;height:28px}
+.crash-mk .core{position:absolute;left:6px;top:6px;width:16px;height:16px;border-radius:50%;background:#d42020;border:3px solid #fff;box-shadow:0 0 0 1px #d42020}
+.crash-mk .ring{position:absolute;inset:0;border-radius:50%;background:#d42020;opacity:.5;animation:ring 1.4s ease-out infinite}
+.crash-mk b{position:absolute;left:30px;top:4px;color:var(--ink);font:800 13px Overpass,sans-serif;text-shadow:0 0 3px #fff,0 0 6px #fff}
+.radius-lab{color:#a8551b;font:700 13px Overpass,sans-serif;white-space:nowrap;text-shadow:0 0 3px #fff}
+.w-tip .maplibregl-popup-content{padding:4px 9px;font:600 13px Overpass,sans-serif;color:#13242e;border-radius:5px}
 /* panel */
 aside{display:flex;flex-direction:column;background:var(--panel);min-height:0}
 .tabs{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--line)}
@@ -114,5 +120,5 @@ dialog form{text-align:right;margin-bottom:8px}
   #go{width:100%}
 }
 @media(prefers-reduced-motion:reduce){
-  .status i.pulse,.agent .ring,.card{animation:none}
+  .status i.pulse,.agent .ring,.crash-mk .ring,.card{animation:none}
 }

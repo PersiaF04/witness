@@ -19,80 +19,146 @@ function fresh() {
   return { crash: null, premises: [], byId: {}, results: {}, sel: null, approved: new Set(), edits: {}, running: false, done: false, demo: false, cameras: 0, step: 0, showbiz: false, frames: {}, aviewId: null, aviewSel: null, aviewLatest: null, aviewUntil: 0, aviewFlash: 0 };
 }
 
-/* ---------- map ---------- */
-const map = L.map('map', { zoomControl: true, attributionControl: true }).setView([39.5, -98.35], 4);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
-}).addTo(map);
-const layer = L.layerGroup().addTo(map);
-let pins = {}, agent = null, agentAnim = null;
-let resizeT;
-window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => map.invalidateSize(), 150); });
+/* ---------- map (MapLibre GL, pitched 3D) ---------- */
+// Without WebGL MapLibre throws; fall back to a no-op map so search and letters still work.
+const NOOP = new Proxy(function () {}, { get: () => NOOP, apply: () => undefined });
+let MAP_OK = true, map;
+try {
+  map = new maplibregl.Map({
+    container: 'map', style: 'https://tiles.openfreemap.org/styles/liberty',
+    center: [-98.35, 39.5], zoom: 3, maxPitch: 75, attributionControl: { compact: true }
+  });
+} catch (e) { console.warn('3D map unavailable', e); MAP_OK = false; map = NOOP; }
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+const EMPTY = { type: 'FeatureCollection', features: [] };
+const srcData = { radius: EMPTY, premises: EMPTY };
+function setSrc(id, data) { srcData[id] = data; const s = map.getSource(id); if (s) s.setData(data); }
+const M_LAT = 111320, mLng = lat => M_LAT * Math.cos(lat * Math.PI / 180);
+function distM(a, b) { return Math.hypot((b.lat - a.lat) * M_LAT, (b.lng - a.lng) * mLng(a.lat)); }
+function circlePoly(c, r) {
+  const ring = [];
+  for (let i = 0; i <= 64; i++) { const t = i / 64 * 2 * Math.PI; ring.push([c.lng + r * Math.sin(t) / mLng(c.lat), c.lat + r * Math.cos(t) / M_LAT]); }
+  return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } };
+}
+function squarePoly(p, half) {
+  const dy = half / M_LAT, dx = half / mLng(p.lat);
+  return [[[p.lng - dx, p.lat - dy], [p.lng + dx, p.lat - dy], [p.lng + dx, p.lat + dy], [p.lng - dx, p.lat + dy], [p.lng - dx, p.lat - dy]]];
+}
+map.on('load', () => {
+  const layers = map.getStyle().layers, firstSymbol = layers.find(l => l.type === 'symbol')?.id;
+  const ext = layers.filter(l => l.type === 'fill-extrusion');
+  if (ext.length) for (const l of ext) { map.setPaintProperty(l.id, 'fill-extrusion-color', '#d9dcdf'); map.setPaintProperty(l.id, 'fill-extrusion-opacity', 0.85); }
+  else map.addLayer({ id: 'w-buildings', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
+    paint: { 'fill-extrusion-color': '#d9dcdf', 'fill-extrusion-opacity': 0.85,
+      'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0] } }, firstSymbol);
+  map.addSource('radius', { type: 'geojson', data: srcData.radius });
+  map.addLayer({ id: 'radius-fill', type: 'fill', source: 'radius', paint: { 'fill-color': '#bfe3ee', 'fill-opacity': 0.3 } }, ext[0]?.id || 'w-buildings');
+  map.addLayer({ id: 'radius-line', type: 'line', source: 'radius', paint: { 'line-color': '#a8551b', 'line-width': 2, 'line-dasharray': [3, 3] } });
+  map.addSource('premises', { type: 'geojson', data: srcData.premises });
+  const color = ['match', ['get', 'state'], 'cam', COLORS.cam, 'no', COLORS.no, COLORS.wait];
+  map.addLayer({ id: 'premises-3d', type: 'fill-extrusion', source: 'premises', filter: ['==', '$type', 'Polygon'],
+    paint: { 'fill-extrusion-color': color, 'fill-extrusion-height': ['case', ['get', 'sel'], 20, 12], 'fill-extrusion-opacity': 0.95 } });
+  // Dots draw above the extrusions so a premises inside a tall building stays visible and clickable.
+  map.addLayer({ id: 'premises-dot', type: 'circle', source: 'premises', filter: ['==', '$type', 'Point'],
+    paint: { 'circle-color': color, 'circle-radius': ['case', ['get', 'sel'], 11, 8], 'circle-stroke-color': '#fff', 'circle-stroke-width': 3, 'circle-pitch-alignment': 'viewport' } });
+  map.on('click', 'premises-dot', e => { const id = e.features[0]?.properties.id; if (id) select(id, true); });
+  map.on('mouseenter', 'premises-dot', e => { map.getCanvas().style.cursor = 'pointer'; showTip(e.features[0]?.properties.id); });
+  map.on('mouseleave', 'premises-dot', () => { map.getCanvas().style.cursor = ''; if (S.sel) showTip(S.sel); else tip.remove(); });
+});
+const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 14, className: 'w-tip' });
+function showTip(id) { const p = S.byId[id]; if (p && MAP_OK) tip.setLngLat([p.lng, p.lat]).setText(p.name).addTo(map); }
+
+/* Camera choreography: fly in, orbit a little per premises while walking, slow orbit when done until touched. */
+let orbitRaf = 0, orbitGen = 0, camBearing = -20;
+function stopOrbit() { cancelAnimationFrame(orbitRaf); orbitRaf = 0; orbitGen++; }
+function startOrbit() {
+  stopOrbit();
+  if (REDUCED) return;
+  const spin = () => { if (map.isEasing()) return stopOrbit(); map.setBearing(map.getBearing() + 0.04); orbitRaf = requestAnimationFrame(spin); };
+  orbitRaf = requestAnimationFrame(spin);
+}
+for (const ev of ['mousedown', 'touchstart', 'wheel']) $('map').addEventListener(ev, stopOrbit, { passive: true, capture: true });
 function flyToCrash() {
-  map.flyTo([S.crash.lat, S.crash.lng], 18, { duration: REDUCED ? 0 : 1.2 });
-  setTimeout(() => map.invalidateSize(), REDUCED ? 60 : 1400);
+  stopOrbit(); camBearing = -20;
+  map.flyTo({ center: [S.crash.lng, S.crash.lat], zoom: 17.2, pitch: 60, bearing: camBearing, duration: REDUCED ? 0 : 3500, essential: true });
+}
+function followAgent(lat, lng) {
+  if (!S.running) return;
+  camBearing += 15;
+  map.easeTo({ center: [lng, lat], zoom: 17.6, pitch: 62, bearing: camBearing, duration: REDUCED ? 0 : 2200 });
+}
+function panToPremise(p) { stopOrbit(); map.easeTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 17.4), duration: REDUCED ? 0 : 900 }); }
+function orbitOut() {
+  if (!S.crash) return;
+  stopOrbit();
+  const gen = orbitGen;
+  map.easeTo({ center: [S.crash.lng, S.crash.lat], zoom: 16.3, pitch: 50, duration: REDUCED ? 0 : 2500 });
+  if (!REDUCED) map.once('moveend', () => { if (S.done && gen === orbitGen) startOrbit(); });
 }
 
 const COLORS = { wait: '#a8551b', cam: '#d6127e', no: '#8a979d' };
-function pinStyle(state, on) {
-  return { radius: on ? 12 : 9, color: '#fff', weight: 3, fillColor: COLORS[state], fillOpacity: 1 };
-}
 function pinState(p) {
   const r = S.results[p.id];
   if (!r) return 'wait';
   return r.camera_visible ? 'cam' : 'no';
 }
-function refreshPin(id) {
-  const p = S.byId[id], m = pins[id];
-  if (!p || !m) return;
-  m.setStyle(pinStyle(pinState(p), S.sel === id));
-  if (pinState(p) === 'cam') m.bringToFront();
+let pins = {}, agent = null, agentAnim = null, crashMk = [];
+function drawPremises() {
+  const features = [];
+  for (const p of S.premises) {
+    const properties = { id: p.id, state: pinState(p), sel: S.sel === p.id };
+    features.push({ type: 'Feature', properties, geometry: { type: 'Polygon', coordinates: squarePoly(p, 3) } });
+    features.push({ type: 'Feature', properties, geometry: { type: 'Point', coordinates: [p.lng, p.lat] } });
+  }
+  setSrc('premises', { type: 'FeatureCollection', features });
 }
+let pinT = 0;
+function refreshPin(id) { if (S.byId[id] && pins[id]) { cancelAnimationFrame(pinT); pinT = requestAnimationFrame(drawPremises); } }
 
+function clearMap() {
+  stopOrbit(); hideAgent(); tip.remove();
+  crashMk.forEach(m => m.remove()); crashMk = []; pins = {};
+  setSrc('radius', EMPTY); setSrc('premises', EMPTY);
+}
 function drawCrash() {
-  layer.clearLayers(); pins = {}; agent = null;
-  const c = [S.crash.lat, S.crash.lng];
-  L.circle(c, { radius: RADIUS, color: '#a8551b', weight: 2, dashArray: '6 6', fillColor: '#bfe3ee', fillOpacity: 0.3, interactive: false }).addTo(layer);
-  L.marker(c, {
-    icon: L.divIcon({ className: '', html: '<div class="crash-x">&times;<span>Crash</span></div>', iconSize: [60, 50], iconAnchor: [30, 18] }),
-    keyboard: false, interactive: false, zIndexOffset: 1000
-  }).addTo(layer);
-  const label = L.latLng(c).toBounds(RADIUS * 2);
-  L.marker([label.getNorth(), c[1]], {
-    icon: L.divIcon({ className: '', html: '<div style="color:#a8551b;font:700 13px Overpass,sans-serif;transform:translate(-50%,-110%);white-space:nowrap">100 m</div>', iconSize: [0, 0] }),
-    interactive: false, keyboard: false
-  }).addTo(layer);
+  clearMap();
+  if (!MAP_OK) return;
+  const c = S.crash, el = document.createElement('div');
+  el.className = 'crash-mk';
+  el.innerHTML = '<span class="ring"></span><span class="core"></span><b>Crash</b>';
+  crashMk.push(new maplibregl.Marker({ element: el }).setLngLat([c.lng, c.lat]).addTo(map));
+  const lab = document.createElement('div');
+  lab.className = 'radius-lab'; lab.textContent = RADIUS + ' m';
+  crashMk.push(new maplibregl.Marker({ element: lab, anchor: 'bottom' }).setLngLat([c.lng, c.lat + RADIUS / M_LAT]).addTo(map));
+  setSrc('radius', { type: 'FeatureCollection', features: [circlePoly(c, RADIUS)] });
 }
 function drawPins() {
-  for (const p of S.premises) {
-    const m = L.circleMarker([p.lat, p.lng], pinStyle('wait', false)).addTo(layer);
-    m.bindTooltip(p.name, { direction: 'top', offset: [0, -8] });
-    m.on('click', () => select(p.id, true));
-    pins[p.id] = m;
-  }
+  for (const p of S.premises) pins[p.id] = true;
+  drawPremises();
 }
 
 function moveAgent(lat, lng) {
-  const to = L.latLng(lat, lng);
+  if (!MAP_OK || lat == null || lng == null || Math.abs(lat) > 90) return;
+  followAgent(lat, lng);
   if (!agent) {
-    agent = L.marker(to, {
-      icon: L.divIcon({ className: 'agent-icon', html: '<div class="agent"><span class="ring"></span><span class="core"></span><span class="lab">walking</span></div>', iconSize: [24, 24], iconAnchor: [12, 12] }),
-      interactive: false, keyboard: false, zIndexOffset: 2000
-    }).addTo(layer);
+    const el = document.createElement('div');
+    el.className = 'agent-icon';
+    el.innerHTML = '<div class="agent"><span class="ring"></span><span class="core"></span><span class="lab">walking</span></div>';
+    agent = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(map);
     return;
   }
   if (agentAnim) cancelAnimationFrame(agentAnim);
-  const from = agent.getLatLng();
-  if (REDUCED) { agent.setLatLng(to); return; }
-  const t0 = performance.now(), dur = 1000;
+  const from = agent.getLngLat();
+  if (REDUCED) { agent.setLngLat([lng, lat]); return; }
+  const t0 = performance.now(), dur = 1200;
   const step = now => {
     const k = Math.min(1, (now - t0) / dur), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-    agent.setLatLng([from.lat + (to.lat - from.lat) * e, from.lng + (to.lng - from.lng) * e]);
+    agent?.setLngLat([from.lng + (lng - from.lng) * e, from.lat + (lat - from.lat) * e]);
     if (k < 1) agentAnim = requestAnimationFrame(step);
   };
   agentAnim = requestAnimationFrame(step);
 }
-function hideAgent() { if (agent) { layer.removeLayer(agent); agent = null; } }
+function hideAgent() { if (agentAnim) cancelAnimationFrame(agentAnim); if (agent) { agent.remove(); agent = null; } }
 
 /* If list 1 arrived before contact enrichment finished, top it up once in place. */
 function refreshContacts(crash) {
@@ -238,7 +304,7 @@ function onEvent(ev) {
 }
 function finish(n) {
   if (S.done) return;
-  S.done = true; S.running = false; hideAgent();
+  S.done = true; S.running = false; hideAgent(); orbitOut();
   if (Date.now() >= S.aviewUntil) $('aview').hidden = true;
   // Anything never looked at counts as skipped.
   for (const p of scanned()) if (!S.results[p.id]) { S.results[p.id] = { premise_id: p.id, camera_visible: false, skipped: true }; refreshPin(p.id); }
@@ -358,7 +424,7 @@ function select(id, fromMap) {
     S.showbiz = true;
     $('biztoggle').setAttribute('aria-expanded', 'true');
   }
-  if (p && pins[id]) pins[id].openTooltip();
+  if (p && pins[id]) showTip(id);
   renderList(); renderLetter();
   const row = document.querySelector(`[data-id="${CSS.escape(id)}"]`);
   if (row && fromMap) row.scrollIntoView({ block: 'nearest', behavior: REDUCED ? 'auto' : 'smooth' });
@@ -395,7 +461,7 @@ $('list').addEventListener('click', e => {
   const id = row.dataset.id;
   select(id);
   const p = S.byId[id];
-  if (p) map.panTo([p.lat, p.lng], { animate: !REDUCED });
+  if (p) panToPremise(p);
 });
 $('list').addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && (e.target.classList.contains('row') || e.target.classList.contains('card'))) { e.preventDefault(); select(e.target.dataset.id); }
@@ -433,7 +499,7 @@ $('f').addEventListener('submit', e => {
 /* ---------- main flow ---------- */
 function reset() {
   S = fresh(); scanSet = null; scanTotal = 0; scanIdx = 0;
-  layer.clearLayers(); pins = {}; agent = null;
+  clearMap();
   $('letter').hidden = true; $('biztoggle').setAttribute('aria-expanded', 'false');
   $('aview').hidden = true; $('aview').classList.remove('found');
   counts(); renderList();
@@ -441,8 +507,8 @@ function reset() {
 function begin(crash, premises) {
   S.crash = crash;
   S.premises = premises; S.byId = Object.fromEntries(premises.map(p => [p.id, p]));
-  drawCrash();
-  flyToCrash();
+  // Bad coordinates must not lock the search; the list still works without the map.
+  try { drawCrash(); flyToCrash(); } catch (e) { console.warn('Map could not show the crash', e); }
   drawPins(); counts();
   $('legend').hidden = false;
 }
@@ -520,7 +586,7 @@ function demoPremises(crash) {
     const lat = crash.lat + dlat, lng = crash.lng + dlng;
     return {
       id: 'demo-' + i, name, kind: 'business', lat, lng,
-      distance_m: Math.round(L.latLng(crash.lat, crash.lng).distanceTo([lat, lng])),
+      distance_m: Math.round(distM(crash, { lat, lng })),
       address: { line, city: 'Austin', state: 'TX', zip: '78704', full: `${line}, Austin, TX 78704` },
       phone, website, email: null, sources: ['openstreetmap']
     };
