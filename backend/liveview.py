@@ -15,6 +15,7 @@ import urllib.request
 FRAME_INTERVAL_S = 0.6  # under 2 frames/s per premises
 FRAME_WIDTH = 640
 TARGET_TIMEOUT_S = 20
+LAST_FRAMES: dict = {}  # premise_id -> last raw JPEG of the agent's view (evidence fallback)
 
 
 def _targets(port: int) -> list[dict]:
@@ -62,7 +63,8 @@ async def _stream_once(p, port: int, premise_id, queue: asyncio.Queue, stop_even
             page = _pick_page(browser)
             if page is not None:
                 try:
-                    raw = await page.screenshot(type="jpeg", quality=45, scale="css", timeout=3000)
+                    raw = await page.screenshot(type="jpeg", quality=80, scale="css", timeout=3000)
+                    LAST_FRAMES[premise_id] = raw
                     jpeg = await asyncio.to_thread(_to_jpeg_b64, raw)
                     await queue.put({"type": "frame", "premise_id": premise_id, "jpeg": jpeg,
                                      "source": "agent"})

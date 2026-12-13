@@ -17,10 +17,10 @@ from pathlib import Path
 import httpx
 
 try:
-    from .evidence import mark_camera, vision_check
+    from .evidence import mark_camera, vision_check_tiled
     from .panos import bearing
 except ImportError:  # run as a script from backend/
-    from evidence import mark_camera, vision_check
+    from evidence import mark_camera, vision_check_tiled
     from panos import bearing
 
 GRAPH = "https://graph.mapillary.com/images"
@@ -155,7 +155,7 @@ def check_views(premise: dict, views: list[dict], tries: int = 2) -> dict | None
         except Exception as e:  # the signed thumb URL holds no token, but keep logs terse
             print(f"[witness] mapillary image download failed: {type(e).__name__}", flush=True)
             continue
-        seen = vision_check(png)
+        seen = vision_check_tiled(png)
         if not (seen["camera_visible"] and seen["box"] and seen["confidence"] >= MIN_CONFIDENCE):
             continue
         zoomed = mark_camera(png, seen["box"], zoom)

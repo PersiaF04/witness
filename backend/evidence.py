@@ -65,7 +65,7 @@ def parse_verdict(text: str, size: tuple[int, int] | None = None) -> dict:
     return out
 
 
-def vision_check(png: Path) -> dict:
+def vision_check(png: Path, prompt: str = PROMPT) -> dict:
     """Ask Claude whether a camera is visible. Never raises; failures read as 'not visible'."""
     try:
         import anthropic
@@ -79,7 +79,7 @@ def vision_check(png: Path) -> dict:
         content = [
             {"type": "image", "source": {"type": "base64", "media_type": "image/png",
                                          "data": base64.b64encode(png.read_bytes()).decode()}},
-            {"type": "text", "text": PROMPT},
+            {"type": "text", "text": prompt},
         ]
         for model in MODELS:
             try:
@@ -119,3 +119,81 @@ def mark_camera(png: Path, box: list[int], zoom_path: Path) -> bool:
     except Exception as e:
         print(f"[witness] marking evidence failed: {type(e).__name__}: {e}", flush=True)
         return False
+
+
+# Cameras are tiny in 2048px street photos: if the whole-image check misses, look again tile by
+# tile over the building band (no road at the bottom, no sky at the top), each tile upscaled.
+TILE_COLS, TILE_ROWS, TILE_OVERLAP = 3, 2, 0.15
+BAND_TOP, BAND_BOTTOM = 0.15, 0.65  # fractions of image height
+TILE_WIDTH = 1280
+TILE_PROMPT = PROMPT.replace("Google Street View screenshot of a building",
+                             "zoomed-in crop of a street photo of a building") + """
+Only a CCTV housing (dome or bullet camera) or a doorbell camera mounted on the building
+facade counts. Lamps, lights, signs, speakers, alarms, sensors and smoke detectors do NOT."""
+
+
+def tile_boxes(size: tuple[int, int], cols: int = TILE_COLS, rows: int = TILE_ROWS,
+               overlap: float = TILE_OVERLAP) -> list[tuple[int, int, int, int]]:
+    """Overlapping (x0, y0, x1, y1) tiles covering the building band of an image."""
+    w, h = size
+    top, bottom = int(h * BAND_TOP), int(h * BAND_BOTTOM)
+    band_h = bottom - top
+    tw = w / (cols - (cols - 1) * overlap)
+    th = band_h / (rows - (rows - 1) * overlap)
+    out = []
+    for r in range(rows):
+        for c in range(cols):
+            x0 = c * tw * (1 - overlap)
+            y0 = top + r * th * (1 - overlap)
+            out.append((int(x0), int(y0), min(w, int(round(x0 + tw))), min(bottom, int(round(y0 + th)))))
+    return out
+
+
+def remap_box(box: list[int], tile: tuple[int, int, int, int], scale: float) -> list[int]:
+    """A box in an upscaled tile's pixels -> full-image pixels."""
+    tx0, ty0 = tile[0], tile[1]
+    return [int(round(tx0 + box[0] / scale)), int(round(ty0 + box[1] / scale)),
+            int(round(tx0 + box[2] / scale)), int(round(ty0 + box[3] / scale))]
+
+
+def _accepted(v: dict, min_conf: float = 0.7) -> bool:
+    return bool(v.get("camera_visible") and v.get("box") and v.get("confidence", 0) >= min_conf)
+
+
+def vision_check_tiled(png: Path, check=None, tile_check=None, max_workers: int = 3) -> dict:
+    """Whole-image check first; if it finds no camera, check each building-band tile
+    (upscaled, max_workers at once) and return the best hit with its box in full-image pixels."""
+    check = check or vision_check
+    tile_check = tile_check or (lambda p: check(p, TILE_PROMPT))
+    whole = check(png)
+    if _accepted(whole):
+        return whole
+    try:
+        import tempfile
+        from concurrent.futures import ThreadPoolExecutor
+        from PIL import Image
+
+        img = Image.open(png).convert("RGB")
+        tiles = tile_boxes(img.size)
+        tmp = Path(tempfile.mkdtemp(prefix="witness-tiles-"))
+        jobs = []
+        for i, t in enumerate(tiles):
+            crop = img.crop(t)
+            scale = TILE_WIDTH / crop.width
+            crop = crop.resize((TILE_WIDTH, round(crop.height * scale)), Image.LANCZOS)
+            p = tmp / f"tile-{i}.png"
+            crop.save(p)
+            jobs.append((p, t, scale))
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            verdicts = list(pool.map(lambda j: tile_check(j[0]), jobs))
+        hits = [(v, t, s) for v, (_, t, s) in zip(verdicts, jobs) if _accepted(v)]
+        for p, _, _ in jobs:
+            p.unlink(missing_ok=True)
+        tmp.rmdir()
+        if not hits:
+            return whole
+        v, t, s = max(hits, key=lambda h: h[0]["confidence"])
+        return {**v, "box": remap_box(v["box"], t, s), "tile": list(t)}
+    except Exception as e:
+        print(f"[witness] tiled vision check failed: {type(e).__name__}: {e}", flush=True)
+        return whole
