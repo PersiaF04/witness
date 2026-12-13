@@ -150,6 +150,19 @@ def viewer_pano(view: dict) -> dict:
             "url": view["viewer"], "source": "mapillary"}
 
 
+def download(url: str, limit_s: float = DOWNLOAD_TIMEOUT_S) -> bytes:
+    """GET with a cap on the whole transfer: httpx's timeout is per read, and a CDN trickling
+    bytes once held a download for 50 s."""
+    end, chunks = time.monotonic() + limit_s, []
+    with httpx.stream("GET", url, timeout=limit_s, follow_redirects=True) as r:
+        r.raise_for_status()
+        for chunk in r.iter_bytes():
+            chunks.append(chunk)
+            if time.monotonic() > end:
+                raise TimeoutError("download ran past its limit")
+    return b"".join(chunks)
+
+
 def check_views(premise: dict, views: list[dict], tries: int = 2,
                 negative: bool = False) -> dict | None:
     """Vision-check the best 1-2 images; a contract result when a camera is found, else None
@@ -161,14 +174,13 @@ def check_views(premise: dict, views: list[dict], tries: int = 2,
             from PIL import Image
 
             t0 = time.monotonic()
-            r = httpx.get(view["url"], timeout=DOWNLOAD_TIMEOUT_S, follow_redirects=True)
-            r.raise_for_status()
+            body = download(view["url"])
             print(f"[timing] mly download {premise['id']} {time.monotonic() - t0:.1f}s "
-                  f"{len(r.content) // 1024} KB", flush=True)
+                  f"{len(body) // 1024} KB", flush=True)
             stem = f"{stem_id}-mly-{view['id']}-{int(time.time())}"
             png, zoom = EVIDENCE_DIR / f"{stem}.png", EVIDENCE_DIR / f"{stem}-zoom.png"
             EVIDENCE_DIR.mkdir(exist_ok=True)
-            Image.open(io.BytesIO(r.content)).convert("RGB").save(png)
+            Image.open(io.BytesIO(body)).convert("RGB").save(png)
         except Exception as e:  # the signed thumb URL holds no token, but keep logs terse
             print(f"[witness] mapillary image download failed: {type(e).__name__}", flush=True)
             continue

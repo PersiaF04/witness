@@ -309,7 +309,11 @@ def _in_pool(fn, *args):
     return asyncio.get_running_loop().run_in_executor(VISION_POOL, fn, *args)
 
 
-async def first_verdict(tasks: list, deadline: float = RACE_DEADLINE_S) -> dict | None:
+NEGATIVE_GRACE_S = 20.0  # once a no-camera verdict is in, others get this long to find a camera
+
+
+async def first_verdict(tasks: list, deadline: float = RACE_DEADLINE_S,
+                        grace: float = NEGATIVE_GRACE_S) -> dict | None:
     """Race verdict tasks: a confident camera from any returns at once; otherwise wait until all
     finish or `deadline` passes and return the first no-camera verdict in `tasks` order.
     Tasks still running are cancelled. Failed tasks and None results count as no verdict."""
@@ -328,6 +332,8 @@ async def first_verdict(tasks: list, deadline: float = RACE_DEADLINE_S) -> dict 
                 if isinstance(r, dict):
                     if r.get("camera_visible"):
                         return r
+                    if not results:  # first negative: the rest get a short grace, not the deadline
+                        end = min(end, loop.time() + grace)
                     results[t] = r
     finally:
         for t in pending:
@@ -364,8 +370,9 @@ async def scan_final(p: dict, pano: dict, views: list[dict], port: int | None = 
     all start at t=0; first confident camera wins, else the best verdict by RACE_DEADLINE_S."""
     # the browser-free Mapillary check starts first: it is the quickest to a verdict
     mly = asyncio.ensure_future(_in_pool(mapillary.check_views, p, views, 2, True)) if views else None
-    tasks = [asyncio.ensure_future(scan_one(p, pano, port, queue)),
-             asyncio.ensure_future(direct_check(p, pano))] + ([mly] if mly else [])
+    # a no-camera verdict prefers a real photo (Mapillary, our pano) over AutoCua's last frame
+    tasks = ([mly] if mly else []) + [asyncio.ensure_future(direct_check(p, pano)),
+                                      asyncio.ensure_future(scan_one(p, pano, port, queue))]
     return await first_verdict(tasks) or not_in_time_result(p)
 
 
@@ -401,6 +408,7 @@ def preload() -> None:
 
 async def warmup() -> bool:
     """Open headless Chrome on Google Maps once and press "Reject all" if the consent page shows."""
+    await asyncio.to_thread(preload)
     from playwright.async_api import async_playwright
 
     async with async_playwright() as p:
