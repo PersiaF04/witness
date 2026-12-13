@@ -225,3 +225,13 @@ dialog form{text-align:right;margin-bottom:8px}
   .rt-head{padding:8px 10px 8px 14px}
   .rt-body,.rt-row{padding-left:14px;padding-right:14px}
 }
+/* overflow fix: the side panel never scrolls sideways; long labels and bullets wrap */
+aside{min-width:0;max-width:100%;overflow-x:hidden}
+aside *{min-width:0;max-width:100%;box-sizing:border-box}
+aside li,aside p,aside summary,aside h3{overflow-wrap:anywhere;word-wrap:break-word}
+.area,.area ul,.list,.rt-tips,.letter{min-width:0;overflow-x:hidden}
+.area .src{white-space:normal}
+.rt-head{flex-wrap:wrap}
+.rt-head .rt-act,aside button{white-space:normal;flex-shrink:1;height:auto;overflow-wrap:anywhere}
+/* overflow fix: the two result tabs keep one line but shrink with an ellipsis */
+.rt-tabs button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

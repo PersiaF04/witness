@@ -55,7 +55,8 @@ def test_scoring_prefers_aimed_mid_distance_recent():
     assert len(views) == 3
     v = views[0]
     assert v["url"] == "https://img/best.jpg" and v["heading"] == 2.0
-    assert v["viewer"] == "https://www.mapillary.com/app/?pKey=best"
+    assert v["viewer"].startswith("https://www.mapillary.com/app/?lat=")
+    assert v["viewer"].endswith("&z=17&pKey=best&focus=photo")
     assert abs(v["lat"] - SOUTH) < 1e-9 and v["lng"] == LNG
 
 
