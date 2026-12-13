@@ -797,7 +797,7 @@ window.__witness = {
   letterText
 };
 async function pickMode() { // static host + configured backend: go live when it answers within 3 s
-  if (!OFFLINE || params.has('demo') || !window.WITNESS_API) return;
+  if (!OFFLINE || params.has('demo') || !(params.get('api') || window.WITNESS_API)) return;
   try {
     const r = await fetch(API + '/api/health', { signal: AbortSignal.timeout(3000) });
     if (r.ok && (await r.json()).ok) OFFLINE = false;
