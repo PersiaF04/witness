@@ -16,7 +16,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 /* ---------- state ---------- */
 let S = fresh();
 function fresh() {
-  return { crash: null, premises: [], byId: {}, results: {}, sel: null, approved: new Set(), edits: {}, running: false, done: false, demo: false, cameras: 0, step: 0, tab: null, frames: {}, aviewId: null, aviewSel: null, aviewLatest: null, aviewUntil: 0, aviewFlash: 0 };
+  return { crash: null, premises: [], byId: {}, results: {}, sel: null, approved: new Set(), edits: {}, running: false, done: false, demo: false, cameras: 0, step: 0, tab: null, frames: {}, aviewId: null, aviewSel: null, aviewLatest: null, aviewUntil: 0, aviewFlash: 0, avdismissed: false };
 }
 
 /* ---------- map (MapLibre GL, pitched 3D) ---------- */
@@ -235,6 +235,7 @@ function onFrame(ev) {
   const name = ev.name || S.byId[id]?.name || 'the next place';
   S.frames[id] = { src: /^(data:|https?:)/.test(ev.jpeg) ? ev.jpeg : 'data:image/jpeg;base64,' + ev.jpeg, at: Date.now(), name };
   S.aviewLatest = id;
+  if (S.avdismissed) return;
   paintDots();
   if (Date.now() < S.aviewUntil) return;
   if (S.aviewSel && id !== S.aviewSel) return;
@@ -258,6 +259,7 @@ function paintDots() {
   }
 }
 function flashFound(r) {
+  if (S.avdismissed) return;
   const el = $('aview'), name = S.byId[r.premise_id]?.name;
   el.hidden = false;
   el.classList.add('found');
@@ -311,6 +313,7 @@ function finish(n) {
   if (S.done) return;
   S.done = true; S.running = false; hideAgent(); orbitOut();
   if (Date.now() >= S.aviewUntil) $('aview').hidden = true;
+  if (Object.keys(S.frames).length) $('avreplay').hidden = false;
   // Anything never looked at counts as skipped.
   for (const p of scanned()) if (!S.results[p.id]) { S.results[p.id] = { premise_id: p.id, camera_visible: false, skipped: true }; refreshPin(p.id); }
   S.step = 3; S.cameras = n;
@@ -502,6 +505,15 @@ $('aviewdots').addEventListener('click', e => {
   if (S.aviewSel === id) { S.aviewSel = null; showFrame(S.aviewLatest); }
   else { S.aviewSel = id; showFrame(id); }
 });
+$('avclose').addEventListener('click', () => {
+  $('aview').hidden = true; $('aview').classList.remove('found');
+  S.avdismissed = true; S.aviewSel = null;
+});
+$('avreplay').addEventListener('click', () => {
+  S.avdismissed = false; $('avreplay').hidden = true;
+  const id = S.aviewSel || S.aviewLatest;
+  if (id) showFrame(id);
+});
 
 $('f').addEventListener('submit', e => {
   e.preventDefault();
@@ -518,6 +530,7 @@ function reset() {
   $('letter').hidden = true;
   window.LetterDrawer?.close();
   $('aview').hidden = true; $('aview').classList.remove('found');
+  $('avreplay').hidden = true;
   counts(); renderList();
 }
 function begin(crash, premises) {
