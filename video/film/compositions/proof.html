@@ -1,0 +1,32 @@
+<template>
+  <style>
+    @font-face { font-family: "Overpass"; font-weight: 400; src: url("assets/fonts/overpass-400.woff2") format("woff2"); }
+    @font-face { font-family: "Overpass"; font-weight: 600; src: url("assets/fonts/overpass-600.woff2") format("woff2"); }
+    @font-face { font-family: "Overpass"; font-weight: 800; src: url("assets/fonts/overpass-800.woff2") format("woff2"); }
+    @font-face { font-family: "Overpass Mono"; font-weight: 600; src: url("assets/fonts/overpass-mono-600.woff2") format("woff2"); }
+    #root { position: absolute; inset: 0; overflow: hidden; background: #0f1c24; font-family: "Overpass", sans-serif; }
+    #pf-head { position: absolute; left: 160px; top: 150px; font: 600 34px "Overpass", sans-serif; color: #9fb3bf; }
+    .pf-row { position: absolute; left: 160px; width: 1600px; height: 150px; display: flex; align-items: baseline; gap: 40px; border-top: 2px solid rgba(255,255,255,.08); padding-top: 18px; }
+    .pf-n { width: 200px; font: 800 120px/1 "Overpass", sans-serif; color: #f2f5f7; text-align: right; }
+    .pf-t { font: 600 52px "Overpass", sans-serif; color: #f2f5f7; }
+    .pf-row.acc .pf-n, .pf-row.acc .pf-t b { color: #e83a97; }
+    #pf-r1 { top: 240px; } #pf-r2 { top: 410px; } #pf-r3 { top: 580px; } #pf-r4 { top: 750px; }
+  </style>
+  <div id="root" data-composition-id="proof" data-width="1920" data-height="1080">
+    <div id="pf-head" class="clip" data-start="0" data-duration="4.4">One crash · Peachtree St, Midtown Atlanta · recorded run, 13 Dec 2026</div>
+    <div id="pf-r1" class="pf-row clip" data-start="0.2" data-duration="4.2"><div class="pf-n">25</div><div class="pf-t">places within 100 m, with addresses</div></div>
+    <div id="pf-r2" class="pf-row clip" data-start="0.6" data-duration="3.8"><div class="pf-n">8</div><div class="pf-t">frontages walked by the agent</div></div>
+    <div id="pf-r3" class="pf-row acc clip" data-start="1.0" data-duration="3.4"><div class="pf-n">2</div><div class="pf-t"><b>cameras</b>, each with a photo</div></div>
+    <div id="pf-r4" class="pf-row clip" data-start="1.4" data-duration="3.0"><div class="pf-n">2</div><div class="pf-t">preservation letters, waiting for approval</div></div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#pf-head", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2 }, 0.05);
+    ["#pf-r1", "#pf-r2", "#pf-r3", "#pf-r4"].forEach((r, i) => {
+      tl.fromTo(r + " .pf-n", { opacity: 0, scale: 0.6, transformOrigin: "100% 80%" }, { opacity: 1, scale: 1, duration: 0.4, ease: "back.out(1.5)" }, 0.2 + i * 0.4);
+      tl.fromTo(r + " .pf-t", { opacity: 0, x: -24, filter: "blur(6px)" }, { opacity: 1, x: 0, filter: "blur(0px)", duration: 0.3, ease: "expo.out" }, 0.28 + i * 0.4);
+    });
+    tl.to("#pf-head, .pf-row", { opacity: 0, filter: "blur(10px)", duration: 0.2, ease: "power3.in" }, 4.15);
+    window.__timelines["proof"] = tl;
+  </script>
+</template>

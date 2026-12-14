@@ -1,0 +1,50 @@
+<template>
+  <style>
+    @font-face { font-family: "Overpass"; font-weight: 400; src: url("assets/fonts/overpass-400.woff2") format("woff2"); }
+    @font-face { font-family: "Overpass"; font-weight: 600; src: url("assets/fonts/overpass-600.woff2") format("woff2"); }
+    @font-face { font-family: "Overpass"; font-weight: 800; src: url("assets/fonts/overpass-800.woff2") format("woff2"); }
+    @font-face { font-family: "Overpass Mono"; font-weight: 600; src: url("assets/fonts/overpass-mono-600.woff2") format("woff2"); }
+    #root { position: absolute; inset: 0; overflow: hidden; background: #0b151b; font-family: "Overpass", sans-serif; }
+    .pb-cam { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 50% 50%; }
+    .pb-photo { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; object-fit: cover; }
+    #pb-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(11,21,27,.92) 0%, rgba(11,21,27,.78) 55%, rgba(11,21,27,.45) 100%); }
+    .pb-line { position: absolute; left: 140px; top: 380px; width: 1400px; font: 800 88px/1.08 "Overpass", sans-serif; color: #f2f5f7; letter-spacing: -.01em; }
+    .pb-line .acc { color: #e83a97; }
+    #pb-osd { position: absolute; right: 96px; top: 84px; text-align: right; font: 600 28px "Overpass Mono", monospace; color: #f2f5f7; }
+    #pb-osd b { color: #ff3b3b; }
+    #pb-bar { position: absolute; right: 96px; top: 136px; width: 420px; height: 10px; background: rgba(255,255,255,.16); }
+    #pb-fill { position: absolute; left: 0; top: 0; height: 10px; width: 420px; background: #e83a97; transform-origin: 0 50%; }
+    #pb-osd2 { position: absolute; right: 96px; top: 160px; font: 600 28px "Overpass Mono", monospace; color: #e83a97; }
+  </style>
+  <div id="root" data-composition-id="problem" data-width="1920" data-height="1080">
+    <div class="pb-cam" id="pb-cam-a"><img id="pb-photo-a" class="pb-photo clip" data-start="0" data-duration="7.4" src="assets/img/austin-d.jpg" alt="Shops on South Congress, Austin"></div>
+    <div class="pb-cam" id="pb-cam-b"><img id="pb-photo-b" class="pb-photo clip" data-start="7.4" data-duration="5.2" src="assets/img/austin-c.jpg" alt="Sidewalk on South Congress, Austin"></div>
+    <div id="pb-shade"></div>
+
+    <div id="pb-osd" class="clip" data-start="0" data-duration="7.4"><b>● REC</b> CAM 02 · 14:07:33</div>
+    <div id="pb-bar" class="clip" data-start="4.6" data-duration="2.8"><div id="pb-fill"></div></div>
+    <div id="pb-osd2" class="clip" data-start="4.6" data-duration="2.8">Overwriting oldest footage…</div>
+
+    <div id="pb-l1" class="pb-line clip" data-start="0.3" data-duration="2.45">That footage can prove<br>who was at <span class="acc">fault.</span></div>
+    <div id="pb-l2" class="pb-line clip" data-start="2.85" data-duration="2.2">But it sits on a<br>stranger’s camera,</div>
+    <div id="pb-l3" class="pb-line clip" data-start="5.15" data-duration="2.25">and it gets <span class="acc">overwritten</span><br>in days.</div>
+    <div id="pb-l4" class="pb-line clip" data-start="7.4" data-duration="2.3">Today someone hunts<br>for it by hand.</div>
+    <div id="pb-l5" class="pb-line clip" data-start="9.8" data-duration="2.8">Most of the time,<br>it <span class="acc">never</span> gets found.</div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#pb-cam-a", { scale: 1.12, x: 40 }, { scale: 1.2, x: -30, duration: 7.4, ease: "none" }, 0);
+    tl.fromTo("#pb-cam-b", { scale: 1.18, x: -20 }, { scale: 1.1, x: 30, duration: 5.2, ease: "none" }, 7.4);
+    // each line: blur in as the voice starts it, blur out just before the next
+    const lines = [["#pb-l1", 0.3, 2.75], ["#pb-l2", 2.85, 5.05], ["#pb-l3", 5.15, 7.4], ["#pb-l4", 7.4, 9.7], ["#pb-l5", 9.8, 12.6]];
+    lines.forEach(([id, a, b], i) => {
+      if (i % 2 === 0) tl.fromTo(id, { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.18, ease: "power3.out" }, a);
+      else tl.fromTo(id, { opacity: 0, x: -40, filter: "blur(6px)" }, { opacity: 1, x: 0, filter: "blur(0px)", duration: 0.3, ease: "expo.out" }, a);
+      tl.to(id, { opacity: 0, filter: "blur(8px)", duration: 0.15, ease: "power2.in" }, b - 0.17);
+    });
+    tl.fromTo("#pb-osd", { opacity: 0 }, { opacity: 1, duration: 0.2 }, 0.2);
+    tl.fromTo("#pb-fill", { scaleX: 1 }, { scaleX: 0.04, duration: 2.4, ease: "power1.in" }, 4.7);
+    tl.fromTo("#pb-osd2", { opacity: 0 }, { opacity: 1, duration: 0.15 }, 4.7);
+    window.__timelines["problem"] = tl;
+  </script>
+</template>

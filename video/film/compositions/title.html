@@ -1,0 +1,39 @@
+<template>
+  <style>
+    @font-face { font-family: "Overpass"; font-weight: 400; src: url("assets/fonts/overpass-400.woff2") format("woff2"); }
+    @font-face { font-family: "Overpass"; font-weight: 600; src: url("assets/fonts/overpass-600.woff2") format("woff2"); }
+    @font-face { font-family: "Overpass"; font-weight: 800; src: url("assets/fonts/overpass-800.woff2") format("woff2"); }
+    @font-face { font-family: "Overpass Mono"; font-weight: 600; src: url("assets/fonts/overpass-mono-600.woff2") format("woff2"); }
+    #root { position: absolute; inset: 0; overflow: hidden; background: #0b151b; font-family: "Overpass", sans-serif; }
+    #ti-grid { position: absolute; inset: 0; background-image: linear-gradient(rgba(159,179,191,.07) 1px, transparent 1px), linear-gradient(90deg, rgba(159,179,191,.07) 1px, transparent 1px); background-size: 80px 80px; }
+    #ti-lock { position: absolute; left: 0; right: 0; top: 380px; height: 220px; display: flex; align-items: center; justify-content: center; gap: 44px; }
+    #ti-ring { width: 200px; height: 200px; flex: none; }
+    #ti-word { font: 800 200px/1 "Overpass", sans-serif; color: #f2f5f7; letter-spacing: -.02em; display: flex; padding-top: 28px; }
+    #ti-word span { display: inline-block; }
+    #ti-sub { position: absolute; left: 0; right: 0; top: 660px; text-align: center; font: 600 50px "Overpass", sans-serif; color: #9fb3bf; }
+    #ti-sub b { color: #f2f5f7; }
+    #ti-flood { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #13242e; }
+  </style>
+  <div id="root" data-composition-id="title" data-width="1920" data-height="1080">
+    <div id="ti-grid"></div>
+    <div id="ti-lock" class="clip" data-start="0" data-duration="4.4">
+      <svg id="ti-ring" viewBox="0 0 200 200"><circle id="ti-ring-c" cx="100" cy="100" r="84" fill="none" stroke="#d6127e" stroke-width="16" stroke-linecap="round" pathLength="1" stroke-dasharray="1" transform="rotate(-90 100 100)"/><circle id="ti-dot" cx="100" cy="100" r="22" fill="#f2f5f7"/></svg>
+      <div id="ti-word"><span>W</span><span>i</span><span>t</span><span>n</span><span>e</span><span>s</span><span>s</span></div>
+    </div>
+    <div id="ti-sub" class="clip" data-start="0" data-duration="4.4">Finds the cameras that <b>saw the crash.</b></div>
+    <div id="ti-flood" class="clip" data-start="3.9" data-duration="0.5"></div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#ti-ring-c", { attr: { "stroke-dashoffset": 1 } }, { attr: { "stroke-dashoffset": 0 }, duration: 0.6, ease: "power2.inOut" }, 0.2);
+    tl.fromTo("#ti-dot", { scale: 0, transformOrigin: "50% 50%" }, { scale: 1, duration: 0.45, ease: "back.out(1.6)" }, 0.75);
+    gsap.utils.toArray("#ti-word span").forEach((s, i) =>
+      tl.fromTo(s, { opacity: 0.0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.16, ease: "power2.out" }, 1.15 + i * 0.07));
+    tl.fromTo("#ti-sub", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2 }, 1.75);
+    // zoom through the ring into the product
+    tl.to("#ti-word, #ti-sub", { opacity: 0, filter: "blur(10px)", duration: 0.2, ease: "power3.in" }, 3.6);
+    tl.to("#ti-ring", { scale: 16, duration: 0.6, ease: "power3.in", transformOrigin: "50% 50%" }, 3.8);
+    tl.fromTo("#ti-flood", { opacity: 0 }, { opacity: 1, duration: 0.3, ease: "power2.in" }, 4.05);
+    window.__timelines["title"] = tl;
+  </script>
+</template>

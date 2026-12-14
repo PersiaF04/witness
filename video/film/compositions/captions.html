@@ -1,0 +1,49 @@
+<template>
+  <style>
+    @font-face { font-family: "Overpass"; font-weight: 400; src: url("assets/fonts/overpass-400.woff2") format("woff2"); }
+    @font-face { font-family: "Overpass"; font-weight: 600; src: url("assets/fonts/overpass-600.woff2") format("woff2"); }
+    @font-face { font-family: "Overpass"; font-weight: 800; src: url("assets/fonts/overpass-800.woff2") format("woff2"); }
+    @font-face { font-family: "Overpass Mono"; font-weight: 600; src: url("assets/fonts/overpass-mono-600.woff2") format("woff2"); }
+    #root { position: absolute; inset: 0; pointer-events: none; }
+    .cap { position: absolute; left: 0; right: 0; bottom: 84px; text-align: center; overflow: visible; }
+    .cap.left { left: 56px; right: auto; width: 640px; text-align: left; }
+    .cap.left span { font-size: 46px; }
+    .cap span { display: inline-block; max-width: 1500px; padding: 12px 28px 8px; border-radius: 10px; background: rgba(11,21,27,.82); color: #f2f5f7; font: 600 50px/1.25 "Overpass", sans-serif; }
+  </style>
+  <div id="root" data-composition-id="captions" data-width="1920" data-height="1080">
+    <div id="cap-0" class="cap  clip" data-start="23.4" data-duration="1.6"><span>Give it a crash location.</span></div>
+    <div id="cap-1" class="cap  clip" data-start="25.4" data-duration="2.55"><span>It maps every business within a hundred metres,</span></div>
+    <div id="cap-2" class="cap  clip" data-start="28.2" data-duration="1.75"><span>with an address to write to.</span></div>
+    <div id="cap-3" class="cap  clip" data-start="33.8" data-duration="2.25"><span>Then an AI agent walks the street,</span></div>
+    <div id="cap-4" class="cap  clip" data-start="36.35" data-duration="1.2"><span>building by building,</span></div>
+    <div id="cap-5" class="cap  clip" data-start="37.8" data-duration="2.65"><span>and Claude checks every frontage for a camera.</span></div>
+    <div id="cap-6" class="cap  clip" data-start="45.6" data-duration="0.55"><span>There.</span></div>
+    <div id="cap-7" class="cap  clip" data-start="46.15" data-duration="2.3"><span>A dome camera, on the wall, facing the street.</span></div>
+    <div id="cap-8" class="cap  clip" data-start="48.8" data-duration="1.7"><span>No photo, no claim.</span></div>
+    <div id="cap-9" class="cap left clip" data-start="54.0" data-duration="2.8"><span>Witness drafts a preservation letter to the owner.</span></div>
+    <div id="cap-10" class="cap left clip" data-start="57.2" data-duration="1.2"><span>A person reads it,</span></div>
+    <div id="cap-11" class="cap left clip" data-start="58.4" data-duration="0.9"><span>and approves.</span></div>
+    <div id="cap-12" class="cap left clip" data-start="59.5" data-duration="1.8"><span>Nothing goes out without them.</span></div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    function capIn(id, a, b) {
+      tl.fromTo(id + " span", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.14, ease: "power2.out" }, a);
+      tl.to(id + " span", { opacity: 0, duration: 0.1, ease: "power2.in" }, b - 0.1);
+    }
+    capIn("#cap-0", 23.4, 25.0);
+    capIn("#cap-1", 25.4, 27.95);
+    capIn("#cap-2", 28.2, 29.95);
+    capIn("#cap-3", 33.8, 36.05);
+    capIn("#cap-4", 36.35, 37.55);
+    capIn("#cap-5", 37.8, 40.45);
+    capIn("#cap-6", 45.6, 46.15);
+    capIn("#cap-7", 46.15, 48.45);
+    capIn("#cap-8", 48.8, 50.5);
+    capIn("#cap-9", 54.0, 56.8);
+    capIn("#cap-10", 57.2, 58.4);
+    capIn("#cap-11", 58.4, 59.3);
+    capIn("#cap-12", 59.5, 61.3);
+    window.__timelines["captions"] = tl;
+  </script>
+</template>
