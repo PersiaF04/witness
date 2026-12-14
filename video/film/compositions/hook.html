@@ -1,0 +1,40 @@
+<template>
+  <style>
+    @font-face { font-family: "Overpass"; font-weight: 400; src: url("assets/fonts/overpass-400.woff2") format("woff2"); }
+    @font-face { font-family: "Overpass"; font-weight: 600; src: url("assets/fonts/overpass-600.woff2") format("woff2"); }
+    @font-face { font-family: "Overpass"; font-weight: 800; src: url("assets/fonts/overpass-800.woff2") format("woff2"); }
+    @font-face { font-family: "Overpass Mono"; font-weight: 600; src: url("assets/fonts/overpass-mono-600.woff2") format("woff2"); }
+    #root { position: absolute; inset: 0; overflow: hidden; background: #0b151b; font-family: "Overpass", sans-serif; }
+    #hook-cam { position: absolute; left: 0; top: 0; width: 1920px; height: 1440px; transform-origin: 0 0; }
+    #hook-photo { position: absolute; left: 0; top: 0; width: 1920px; height: 1440px; object-fit: cover; }
+    #hook-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(11,21,27,.78) 0%, rgba(11,21,27,.05) 40%, rgba(11,21,27,.82) 100%); }
+    #hook-stamp { position: absolute; left: 96px; top: 84px; font: 600 30px "Overpass Mono", monospace; color: #f2f5f7; letter-spacing: .04em; }
+    #hook-stamp b { color: #d6127e; }
+    #hook-place { position: absolute; left: 96px; top: 130px; font: 400 28px "Overpass", sans-serif; color: #f2f5f7; text-shadow: 0 2px 8px rgba(0,0,0,.6); }
+    #hook-line { position: absolute; left: 96px; right: 96px; bottom: 120px; font: 800 84px/1.08 "Overpass", sans-serif; color: #f2f5f7; letter-spacing: -.01em; }
+    #hook-line span { display: inline-block; }
+    #hook-line .acc { color: #e83a97; }
+  </style>
+  <div id="root" data-composition-id="hook" data-width="1920" data-height="1080">
+    <div id="hook-cam"><img id="hook-photo" class="clip" data-start="0" data-duration="5.6" src="assets/img/atlanta-clean.jpg" alt="Street in Midtown Atlanta"></div>
+    <div id="hook-shade"></div>
+    <div id="hook-stamp" class="clip" data-start="0" data-duration="5.6"><b>●</b> 33.7815, -84.3836</div>
+    <div id="hook-place" class="clip" data-start="0" data-duration="5.6">Peachtree St NE · Midtown Atlanta</div>
+    <div id="hook-line" class="clip" data-start="0" data-duration="5.6" data-layout-allow-overflow>
+      <span>Somewhere</span> <span>on</span> <span>this</span> <span>street,</span><br>
+      <span>a</span> <span class="acc">camera</span> <span>saw</span> <span>the</span> <span>crash.</span>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    // camera off to the right so the real camera on the left stays hidden until the reveal
+    tl.fromTo("#hook-cam", { scale: 1.35, x: -672, y: -150 }, { scale: 1.42, x: -790, y: -170, duration: 5.6, ease: "none" }, 0);
+    tl.fromTo("#hook-stamp", { opacity: 0 }, { opacity: 1, duration: 0.3, ease: "power2.out" }, 0.15);
+    tl.fromTo("#hook-place", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.3 }, 0.35);
+    const words = gsap.utils.toArray("#hook-line span");
+    const at = [0.8, 0.98, 1.15, 1.35, 2.09, 2.2, 2.5, 2.8, 2.98];
+    words.forEach((w, i) => tl.fromTo(w, { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.16, ease: "power2.out" }, at[i]));
+    tl.to(["#hook-line", "#hook-stamp", "#hook-place"], { opacity: 0, filter: "blur(10px)", duration: 0.2, ease: "power3.in" }, 5.32);
+    window.__timelines["hook"] = tl;
+  </script>
+</template>

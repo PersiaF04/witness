@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Witness launch film</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #0b151b; }
+      #bg { position: absolute; inset: 0; background: #0b151b; }
+    </style>
+  </head>
+  <body>
+    <!-- Witness launch film (16:9). Scenes in compositions/, captured UI clips in assets/ui/ (see ../capture/). -->
+    <div id="root" data-composition-id="main" data-start="0" data-duration="73.8" data-width="1920" data-height="1080">
+      <div id="bg"></div>
+      <div id="hook" data-composition-id="hook" data-composition-src="compositions/hook.html" data-start="0" data-duration="5.6" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080" style="z-index:1"></div>
+      <div id="problem" data-composition-id="problem" data-composition-src="compositions/problem.html" data-start="5.6" data-duration="12.6" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080" style="z-index:2"></div>
+      <div id="title" data-composition-id="title" data-composition-src="compositions/title.html" data-start="18.2" data-duration="4.4" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080" style="z-index:3"></div>
+      <div id="map" data-composition-id="map" data-composition-src="compositions/map.html" data-start="22.6" data-duration="10.8" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080" style="z-index:4"></div>
+      <div id="walk" data-composition-id="walk" data-composition-src="compositions/walk.html" data-start="33.4" data-duration="11.0" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080" style="z-index:5"></div>
+      <div id="wow" data-composition-id="wow" data-composition-src="compositions/wow.html" data-start="44.4" data-duration="8.6" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080" style="z-index:6"></div>
+      <div id="letter" data-composition-id="letter" data-composition-src="compositions/letter.html" data-start="53.0" data-duration="9.0" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080" style="z-index:7"></div>
+      <div id="proof" data-composition-id="proof" data-composition-src="compositions/proof.html" data-start="62.0" data-duration="4.4" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080" style="z-index:8"></div>
+      <div id="end" data-composition-id="end" data-composition-src="compositions/end.html" data-start="66.4" data-duration="7.4" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080" style="z-index:9"></div>
+      <div id="captions" data-composition-id="captions" data-composition-src="compositions/captions.html" data-start="0" data-duration="73.8" data-track-index="2" data-track-kind="captions" data-width="1920" data-height="1080" style="z-index:50"></div>
+      <audio id="music" class="clip" data-start="0" data-duration="73.8" data-track-index="3" data-timeline-role="music" data-volume="0.26" data-fade-in="1" data-fade-out="2.2" src="assets/music/hiding-your-reality.mp3"></audio>
+      <audio id="vo-v1" class="clip" data-start="0.8" data-duration="2.6" data-track-index="4" data-volume="1.5" src="assets/vo/v1.wav"></audio>
+      <audio id="vo-v2" class="clip" data-start="6.0" data-duration="6.53" data-track-index="4" data-volume="1.5" src="assets/vo/v2.wav"></audio>
+      <audio id="vo-v3" class="clip" data-start="13.0" data-duration="4.61" data-track-index="4" data-volume="1.5" src="assets/vo/v3.wav"></audio>
+      <audio id="vo-v4" class="clip" data-start="19.4" data-duration="1.09" data-track-index="4" data-volume="1.5" src="assets/vo/v4.wav"></audio>
+      <audio id="vo-v5" class="clip" data-start="23.4" data-duration="6.23" data-track-index="4" data-volume="1.5" src="assets/vo/v5.wav"></audio>
+      <audio id="vo-v6" class="clip" data-start="33.8" data-duration="6.49" data-track-index="4" data-volume="1.5" src="assets/vo/v6.wav"></audio>
+      <audio id="vo-v7" class="clip" data-start="45.6" data-duration="4.63" data-track-index="4" data-volume="1.5" src="assets/vo/v7.wav"></audio>
+      <audio id="vo-v8" class="clip" data-start="54.0" data-duration="7.04" data-track-index="4" data-volume="1.5" src="assets/vo/v8.wav"></audio>
+      <audio id="vo-v9" class="clip" data-start="67.0" data-duration="2.82" data-track-index="4" data-volume="1.5" src="assets/vo/v9.wav"></audio>
+      <audio id="sx-whoosh-1" class="clip" data-start="5.45" data-duration="0.57" data-track-index="5" data-volume="0.7" src="assets/sfx/whoosh.mp3"></audio>
+      <audio id="sx-whoosh-2" class="clip" data-start="18.05" data-duration="0.57" data-track-index="5" data-volume="0.6" src="assets/sfx/whoosh-short.mp3"></audio>
+      <audio id="sx-through" class="clip" data-start="21.5" data-duration="1.6" data-media-start="2.0" data-track-index="5" data-volume="0.6" src="assets/sfx/whoosh-cinematic.mp3"></audio>
+      <audio id="sx-click-1" class="clip" data-start="23.72" data-duration="0.36" data-track-index="5" data-volume="0.9" src="assets/sfx/click.mp3"></audio>
+      <audio id="sx-whoosh-3" class="clip" data-start="44.25" data-duration="0.57" data-track-index="5" data-volume="0.6" src="assets/sfx/whoosh.mp3"></audio>
+      <audio id="sx-riser" class="clip"  data-start="42.6" data-duration="3.05" data-track-index="6" data-volume="0.55" src="assets/sfx/riser.mp3"></audio>
+      <audio id="sx-impact" class="clip" data-start="45.57" data-duration="2.1" data-track-index="5" data-volume="0.9" src="assets/sfx/impact-bass-1.mp3"></audio>
+      <audio id="sx-card" class="clip"  data-start="46.55" data-duration="0.57" data-track-index="6" data-volume="0.45" src="assets/sfx/whoosh-short.mp3"></audio>
+      <audio id="sx-pop-0" class="clip" data-start="50.58" data-duration="0.7" data-track-index="5" data-volume="0.6" src="assets/sfx/pop.mp3"></audio>
+      <audio id="sx-click-2" class="clip" data-start="59.55" data-duration="0.36" data-track-index="5" data-volume="0.9" src="assets/sfx/click.mp3"></audio>
+      <audio id="sx-pop-1" class="clip" data-start="62.13" data-duration="0.7" data-track-index="5" data-volume="0.55" src="assets/sfx/pop.mp3"></audio>
+      <audio id="sx-pop-2" class="clip"  data-start="62.53" data-duration="0.7" data-track-index="6" data-volume="0.55" src="assets/sfx/pop.mp3"></audio>
+      <audio id="sx-pop-3" class="clip" data-start="62.93" data-duration="0.7" data-track-index="5" data-volume="0.7" src="assets/sfx/pop.mp3"></audio>
+      <audio id="sx-pop-4" class="clip"  data-start="63.33" data-duration="0.7" data-track-index="6" data-volume="0.55" src="assets/sfx/pop.mp3"></audio>
+      <audio id="sx-end" class="clip" data-start="65.7" data-duration="1.8" data-media-start="2.0" data-track-index="5" data-volume="0.55" src="assets/sfx/whoosh-cinematic.mp3"></audio>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      window.__timelines["main"] = gsap.timeline({ paused: true });
+    </script>
+  </body>
+</html>

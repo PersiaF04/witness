@@ -2,7 +2,8 @@
 
 From a US crash location to footage-preservation letters, in minutes.
 
-**Live demo:** https://witness-footage.vercel.app · **Demo video:** https://witness-footage.vercel.app/witness-demo.mp4
+**Launch film (latest build):** [video/witness-launch-film.mp4](video/witness-launch-film.mp4) ([9:16 cut](video/witness-launch-film-9x16.mp4), [source](video/)).
+**Live demo:** https://witness-footage.vercel.app · **Earlier demo video:** https://witness-footage.vercel.app/witness-demo.mp4
 (also in the repo at [docs/video/witness-demo.mp4](docs/video/witness-demo.mp4); script in [docs/video/script.md](docs/video/script.md)).
 
 ![Witness after a practice run in Austin: four premises with a camera listed with their evidence images, and a drafted preservation letter to Congress Avenue Fuel with an Approve letter button](docs/gallery/4-letter.png)
