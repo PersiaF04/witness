@@ -19,13 +19,13 @@
   </style>
   <div id="root" data-composition-id="end" data-width="1920" data-height="1080">
     <div id="en-grid"></div>
-    <div id="en-l1" class="clip" data-start="0.5" data-duration="6.9">Every crash has a witness.</div>
+    <div id="en-l1" class="clip" data-start="0" data-duration="7.4">Every crash has a witness.</div>
     <div id="en-lock" class="clip" data-start="0" data-duration="7.4">
       <svg id="en-ring" viewBox="0 0 200 200"><circle id="en-ring-c" cx="100" cy="100" r="84" fill="none" stroke="#d6127e" stroke-width="16" stroke-linecap="round" pathLength="1" stroke-dasharray="1" transform="rotate(-90 100 100)"/><circle id="en-dot" cx="100" cy="100" r="22" fill="#f2f5f7"/></svg>
       <div id="en-word">Witness</div>
     </div>
-    <div id="en-l2" class="clip" data-start="2.2" data-duration="5.2">Witness finds it.</div>
-    <div id="en-cta" class="clip" data-start="3.2" data-duration="4.2"><div id="en-gh" class="en-btn">github.com/PersiaF04/witness</div><div id="en-live" class="en-btn">witness-footage.vercel.app</div></div>
+    <div id="en-l2" class="clip" data-start="0" data-duration="7.4">Witness finds it, fast.</div>
+    <div id="en-cta" class="clip" data-start="0" data-duration="7.4"><div id="en-gh" class="en-btn">github.com/PersiaF04/witness</div><div id="en-live" class="en-btn">witness-footage.vercel.app</div></div>
     <div id="en-foot" class="clip" data-start="3.6" data-duration="3.8">Built at the Algosoup FDE hack · Swans challenge: find the footage</div>
   </div>
   <script>
@@ -33,9 +33,11 @@
     tl.fromTo("#en-ring-c", { attr: { "stroke-dashoffset": 1 } }, { attr: { "stroke-dashoffset": 0 }, duration: 0.55, ease: "power2.inOut" }, 0.05);
     tl.fromTo("#en-dot", { scale: 0, transformOrigin: "50% 50%" }, { scale: 1, duration: 0.4, ease: "back.out(1.6)" }, 0.5);
     tl.fromTo("#en-word", { opacity: 0, clipPath: "inset(0 100% 0 0)" }, { opacity: 1, clipPath: "inset(0 0% 0 0)", duration: 0.5, ease: "power3.out" }, 0.6);
-    tl.fromTo("#en-l1", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2 }, 0.6);
-    tl.fromTo("#en-l2", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2 }, 2.25);
-    tl.fromTo("#en-cta", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.4, ease: "expo.out" }, 3.2);
+    // phrase times from the voice (rewritten by vo-captions.mjs): the line, the promise, the call to action
+    const VO = /*vo*/[[0.6,2.05],[2.37,3.85],[4.27,5.85]]/*vo*/;
+    tl.fromTo("#en-l1", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2 }, VO[0][0]);
+    tl.fromTo("#en-l2", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2 }, VO[1][0]);
+    tl.fromTo("#en-cta", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.4, ease: "expo.out" }, VO[2][0] - 0.1);
     tl.fromTo("#en-foot", { opacity: 0 }, { opacity: 1, duration: 0.3 }, 3.6);
     window.__timelines["end"] = tl;
   </script>
