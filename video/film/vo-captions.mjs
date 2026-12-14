@@ -28,7 +28,7 @@ const timed = cfg.lines.map((line) => {
     return [r2(line.start + al.character_start_times_seconds[i]), r2(line.start + al.character_end_times_seconds[at - 1])];
   });
   const end = al.character_end_times_seconds.at(-1);
-  return { ...line, phrases: line.phrases.map((t, k) => ({ text: t, start: phrases[k][0], end: phrases[k][1] })), duration: r2(end + 0.15) };
+  return { ...line, phrases: line.phrases.map((t, k) => ({ text: t, start: phrases[k][0], end: phrases[k][1] })), duration: Math.floor(end * 100) / 100 };
 });
 
 // 1. captions.html: one group per phrase, held until just before the next one

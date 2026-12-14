@@ -1,7 +1,8 @@
 # Witness launch film
 
-- [`witness-launch-film.mp4`](witness-launch-film.mp4): 1920×1080, 30 fps, 73.8 s, music, voiceover and burned-in captions.
-- [`witness-launch-film-9x16.mp4`](witness-launch-film-9x16.mp4): 1080×1920 social cut of the same film, letterboxed over a blurred copy.
+- [`witness-launch-film.mp4`](witness-launch-film.mp4): the narrated version. 1920×1080, 30 fps, 73.8 s, music, an ElevenLabs pitch voice-over and burned-in captions. [9:16 cut](witness-launch-film-9x16.mp4).
+- [`witness-launch-film-v1.mp4`](witness-launch-film-v1.mp4): the first cut, with the same picture and a calmer local Kokoro voice. [9:16 cut](witness-launch-film-v1-9x16.mp4).
+- The 9:16 cuts are letterboxed over a blurred copy of the film.
 - Credits and licences: [`CREDITS.md`](CREDITS.md).
 
 ## Shots

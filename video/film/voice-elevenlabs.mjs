@@ -6,9 +6,9 @@
 // The API key comes ONLY from the ELEVENLABS_API_KEY environment variable (on Windows, the
 // user-scope variable is read too, for a key set after this shell started). It is never
 // printed, logged or written to disk. Writes assets/vo/<id>.mp3 and assets/vo/<id>.align.json
-// (ElevenLabs character timings), then runs vo-captions.mjs.
+// (ElevenLabs character timings), levels each line to -18 LUFS with ffmpeg, then runs vo-captions.mjs.
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -46,7 +46,12 @@ for (const line of cfg.lines) {
     process.exit(1);
   }
   const body = await res.json();
-  writeFileSync(join(vo, `${line.id}.mp3`), Buffer.from(body.audio_base64, "base64"));
+  // level every line to -18 LUFS speech with -1.5 dBTP headroom, so it sits over the ducked bed
+  const raw = join(vo, `${line.id}.raw.mp3`);
+  writeFileSync(raw, Buffer.from(body.audio_base64, "base64"));
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-i", raw, "-af", "loudnorm=I=-18:TP=-1.5:LRA=7", "-ar", "44100",
+    "-c:a", "libmp3lame", "-b:a", "160k", join(vo, `${line.id}.mp3`)]);
+  unlinkSync(raw);
   writeFileSync(join(vo, `${line.id}.align.json`), JSON.stringify({ text, alignment: body.alignment }, null, 1));
   const a = body.alignment.character_end_times_seconds;
   const len = a[a.length - 1];

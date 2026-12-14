@@ -2,7 +2,7 @@
 
 From a US crash location to footage-preservation letters, in minutes.
 
-**Launch film (latest build):** [video/witness-launch-film.mp4](video/witness-launch-film.mp4) ([9:16 cut](video/witness-launch-film-9x16.mp4), [source](video/)).
+**Launch film (latest build):** [narrated pitch](video/witness-launch-film.mp4) ([9:16](video/witness-launch-film-9x16.mp4)) · [first cut](video/witness-launch-film-v1.mp4) ([9:16](video/witness-launch-film-v1-9x16.mp4)) · [source](video/).
 **Live demo:** https://witness-footage.vercel.app · **Earlier demo video:** https://witness-footage.vercel.app/witness-demo.mp4
 (also in the repo at [docs/video/witness-demo.mp4](docs/video/witness-demo.mp4); script in [docs/video/script.md](docs/video/script.md)).
 

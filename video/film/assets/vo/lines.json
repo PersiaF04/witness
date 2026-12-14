@@ -20,7 +20,7 @@
       "phrases": ["Then an AI agent walks the street,", "building by building,", "and Claude hunts every frontage for a camera."] },
     { "id": "v7", "start": 45.6, "slot": 5.6, "captions": "bottom",
       "phrases": ["There.", "A dome camera, pointed right at the street.", "No photo, no claim."] },
-    { "id": "v8", "start": 54.0, "slot": 7.6, "captions": "left",
+    { "id": "v8", "start": 55.0, "slot": 7.6, "captions": "left",
       "phrases": ["Witness drafts the preservation letter for you.", "You read it. You approve it.", "Footage saved, before it's gone."] },
     { "id": "v9", "start": 67.0, "slot": 6.4, "captions": "end",
       "phrases": ["Every crash has a witness.", "Witness finds it, fast.", "Try it now on GitHub."] }
