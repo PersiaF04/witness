@@ -22,7 +22,7 @@
     <div id="hook-place" class="clip" data-start="0" data-duration="5.6">Peachtree St NE · Midtown Atlanta</div>
     <div id="hook-line" class="clip" data-start="0" data-duration="5.6" data-layout-allow-overflow>
       <span>Somewhere</span> <span>on</span> <span>this</span> <span>street,</span><br>
-      <span>a</span> <span class="acc">camera</span> <span>saw</span> <span>the</span> <span>crash.</span>
+      <span>a</span> <span class="acc">camera</span> <span>caught</span> <span>the</span> <span>crash.</span>
     </div>
   </div>
   <script>
@@ -31,9 +31,12 @@
     tl.fromTo("#hook-cam", { scale: 1.35, x: -672, y: -150 }, { scale: 1.42, x: -790, y: -170, duration: 5.6, ease: "none" }, 0);
     tl.fromTo("#hook-stamp", { opacity: 0 }, { opacity: 1, duration: 0.3, ease: "power2.out" }, 0.15);
     tl.fromTo("#hook-place", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.3 }, 0.35);
+    // phrase times from the voice (rewritten by vo-captions.mjs)
+    const VO = /*vo*/[[0.8,1.8],[2.09,3.4]]/*vo*/;
     const words = gsap.utils.toArray("#hook-line span");
-    const at = [0.8, 0.98, 1.15, 1.35, 2.09, 2.2, 2.5, 2.8, 2.98];
-    words.forEach((w, i) => tl.fromTo(w, { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.16, ease: "power2.out" }, at[i]));
+    const split = [4, 5]; // words per phrase
+    let w = 0;
+    split.forEach((n, k) => { const [a, b] = VO[k]; for (let j = 0; j < n; j++, w++) tl.fromTo(words[w], { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.16, ease: "power2.out" }, a + (b - a) * j / n * 0.85); });
     tl.to(["#hook-line", "#hook-stamp", "#hook-place"], { opacity: 0, filter: "blur(10px)", duration: 0.2, ease: "power3.in" }, 5.32);
     window.__timelines["hook"] = tl;
   </script>
